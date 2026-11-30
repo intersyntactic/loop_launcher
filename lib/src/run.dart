@@ -5,19 +5,17 @@ import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
     show JsonObject, WaitingToStart;
-import 'package:is_docking_station_api/is_docking_station_api.dart'
+import 'package:is_docking_station_api/trajectory_followers.dart'
     show
-        DecisionEntryKind,
-        EventAdmittedToMission,
-        EventNotAdmittedToMission,
-        InMission,
-        IntoMission,
-        MissionEnded,
-        OnTrajectory,
-        StartsMission,
-        StartsTrajectory,
-        TrajectoryClosed,
-        decodeDecision;
+        EventGoesOnTrajectory,
+        EventJoinsMission,
+        EventNotAdmittedRead,
+        MissionEndedRead,
+        NotADecision,
+        TrajectoryClosedRead,
+        TrajectoryStarts,
+        UnreadableForTrajectoryFollowers,
+        readForTrajectoryFollowers;
 import 'package:is_flight_rules/is_flight_rules.dart'
     show FlightRules, WhatMayLeaveThisMachine;
 import 'package:is_logbook_client/is_logbook_client.dart'
@@ -243,51 +241,32 @@ Future<void> runLoopLauncher({
         } on FormatException catch (e) {
           throw EntryUnreadable(id, e.message);
         }
-      case Entry(:final kind) when !DecisionEntryKind.all.contains(kind):
-        if (router.route(item) case final trajectory? when caughtUp) {
-          deliver(trajectory, item);
-        }
-      case Entry(:final kind, :final id, recorded: final bytes, :final body):
-        switch (_reading(id, () => decodeDecision(kind, body)) ??
-            (throw EntryUnreadable(id, 'not a ${kind.name} decision'))) {
-          case EventAdmittedToMission(
-            placement: StartsTrajectory(mission: final placement),
-            :final rules,
-          ):
-            final trajectory = TrajectoryId.of(bytes);
-            final mission = switch (placement) {
-              InMission(:final mission) => mission,
-              StartsMission() => MissionId.of(bytes),
-            };
-            final typed = _reading(
-              id,
-              () => FlightRules.fromJson(
-                rules ??
-                    (throw EntryUnreadable(
-                      id,
-                      'starts a trajectory with no rules',
-                    )),
-              ),
-            ).whatMayLeaveThisMachine;
-            started[trajectory] = (mission, typed);
+      case Entry(:final id, recorded: final bytes):
+        switch (readForTrajectoryFollowers(bytes, rules: _whatMayLeave)) {
+          case NotADecision():
+            if (router.route(item) case final trajectory? when caughtUp) {
+              deliver(trajectory, item);
+            }
+          case TrajectoryStarts(:final trajectory, :final mission, :final rules):
+            started[trajectory] = (mission, rules);
             router.started(trajectory, item);
-            if (caughtUp && !await bringUp(trajectory, mission, typed)) {
+            if (caughtUp && !await bringUp(trajectory, mission, rules)) {
               retry(trajectory);
             }
-          case EventAdmittedToMission(
-            placement: OnTrajectory(:final trajectory),
-          ):
+          case EventGoesOnTrajectory(:final trajectory):
             if (router.placed(trajectory, item) && caughtUp) {
               deliver(trajectory, item);
             }
-          case MissionEnded(:final mission):
+          case MissionEndedRead(:final mission):
             await release((_, m) => m == mission, stop: caughtUp);
-          case TrajectoryClosed(:final trajectory):
+          case TrajectoryClosedRead(:final trajectory):
             await release((t, _) => t == trajectory, stop: caughtUp);
           // Neither starts a trajectory nor joins one, so no loop is handed it.
-          case EventAdmittedToMission(placement: IntoMission()):
-          case EventNotAdmittedToMission():
+          case EventJoinsMission():
+          case EventNotAdmittedRead():
             break;
+          case UnreadableForTrajectoryFollowers(:final why):
+            throw EntryUnreadable(id, why);
         }
       case CaughtUp():
         caughtUp = true;
@@ -345,11 +324,14 @@ final class EntryUnreadable implements Exception {
   String toString() => 'cannot read ${entry.hex}: $why';
 }
 
-/// [read]'s value, with a [FormatException] it throws as [EntryUnreadable].
-T _reading<T>(ObjectId entry, T Function() read) {
+/// What [json] lets leave this machine, read as flight rules; null when it
+/// isn't flight rules.
+WhatMayLeaveThisMachine? _whatMayLeave(Object? json) {
+  final object = JsonObject.parse(json);
+  if (object == null) return null;
   try {
-    return read();
-  } on FormatException catch (e) {
-    throw EntryUnreadable(entry, e.message);
+    return FlightRules.fromJson(object).whatMayLeaveThisMachine;
+  } on FormatException {
+    return null;
   }
 }

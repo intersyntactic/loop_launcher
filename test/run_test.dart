@@ -10,6 +10,7 @@ import 'package:is_docking_station_api/is_docking_station_api.dart'
     show
         DecisionEntryKind,
         MissionEnded,
+        NoTranslatorForSource,
         OperatorName,
         TrajectoryClosedByOperator,
         encodeDecision;
@@ -104,6 +105,31 @@ void main() {
       ),
     ),
   );
+
+  // Something said, [n] keeping its bytes its own, admitted under
+  // [placement]: `"trajectory":…` to go on one, `"mission":…` to join one.
+  Entry admittedWithout(int n, String placement) => entry(
+    DecisionEntryKind.eventAdmittedToMission,
+    null,
+    Uint8List.fromList(
+      utf8.encode(
+        '{"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
+        '"translatedEvent":{"case":"message-said",'
+        '"addressInExternalSystem":"teams:19:x;messageid=$n",'
+        '"containingAddress":"teams:19:x",'
+        '"key":"message:$n","node":{"shape":"UserSaid",'
+        '"author":"teams:t/p","source":"19:x;messageid=$n|1","text":"hi"}},'
+        '$placement,"startsTurn":true}',
+      ),
+    ),
+  );
+
+  Entry notAdmitted() {
+    final (kind, body) = encodeDecision(
+      NoTranslatorForSource(ObjectId.parse('f6' * 32)!, by: DecidedBy.rules),
+    );
+    return entry(kind, null, body);
+  }
 
   Entry ended(MissionId mission) {
     final (kind, body) = encodeDecision(
@@ -252,6 +278,34 @@ void main() {
     expect(l.delivered, hasLength(3), reason: 'nothing after the end');
     expect(l.router.history(a), isEmpty);
     expect(l.machine.calls, ['stop loop-1', 'close suit-1']);
+
+    await l.logbook.close();
+    await l.run;
+  });
+
+  test('an admission placed on a live trajectory goes to its loop; one on a '
+      'trajectory not live, a join and a refusal go to none', () async {
+    final l = launch(users: 1, loopLimits: 'team:4');
+    final start = admitted(1, ['team']);
+    l.logbook
+      ..add(start)
+      ..add(const CaughtUp(null));
+    await pumpEventQueue();
+    final trajectory = trajectoryOf(start);
+    final followUp = admittedWithout(2, '"trajectory":"${trajectory.hex}"');
+    final elsewhere = admittedWithout(3, '"trajectory":"${'a7' * 32}"');
+    final join = admittedWithout(4, '"mission":"${missionOf(start).hex}"');
+    l.logbook
+      ..add(followUp)
+      ..add(elsewhere)
+      ..add(join)
+      ..add(notAdmitted());
+    await pumpEventQueue();
+    expect(l.delivered.last, (trajectory, followUp));
+    expect([
+      for (final (_, e) in l.delivered) e.kind.name,
+    ], ['users-assigned-to-trajectory', 'event-admitted-to-mission']);
+    expect(l.router.history(trajectory), [start, l.sent.single, followUp]);
 
     await l.logbook.close();
     await l.run;
