@@ -12,13 +12,22 @@ environment:
 
 dependencies:
   checked_json: ^0.4.0
-  is_airlock_api: ^0.26.0
-  is_docking_station_api: ^0.12.2
-  is_flight_rules: ^0.12.0
+  is_airlock_api: ^0.27.0
+  is_docking_station_api: ^0.15.0
+  is_flight_rules: ^0.14.1
   is_logbook_client: ^0.4.0
   is_model_vocabulary: ^0.5.0
   is_shapes: ^0.6.0
 
 dev_dependencies:
+  is_conversation_vocabulary: ^0.3.0
   lints: ^6.1.0
   test: ^1.33.0
+
+# Until is_docking_station_api 0.15.0 is on pub.dev.
+dependency_overrides:
+  is_docking_station_api:
+    git:
+      url: https://github.com/intersyntactic/docking_station.git
+      ref: 559fcad5a5fad7e793d65e661e73479b3de6cd51
+      path: docking_station_api

@@ -12,12 +12,13 @@ import 'package:is_docking_station_api/trajectory_followers.dart'
         EventNotAdmittedRead,
         MissionEndedRead,
         NotADecision,
+        RulesVersionRead,
         TrajectoryClosedRead,
         TrajectoryStarts,
         UnreadableForTrajectoryFollowers,
         readForTrajectoryFollowers;
 import 'package:is_flight_rules/is_flight_rules.dart'
-    show FlightRules, WhatMayLeaveThisMachine;
+    show RulesTable, RulesVersion, TrajectoryAddress, TrajectoryMakeup;
 import 'package:is_logbook_client/is_logbook_client.dart'
     show CaughtUp, Entry, Kind, ObjectId, Subscribed;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
@@ -32,6 +33,15 @@ import 'users_assigned_to_trajectory.dart';
 
 final waitingToStartKind = Kind.parse(WaitingToStart.kind)!;
 
+/// A live trajectory as its start admitted it, with the sign-ins the newest
+/// rules version could let its calls go as.
+typedef _Started = ({
+  MissionId mission,
+  TrajectoryMakeup makeup,
+  TrajectoryAddress at,
+  Set<ModelSignInName> signIns,
+});
+
 /// Runs until [subscribe]'s stream ends. Reads every entry from the
 /// logbook's start; once caught up, brings up each live trajectory in the
 /// logbook's order, then each new one. Bringing one up hands it a loop user
@@ -39,12 +49,14 @@ final waitingToStartKind = Kind.parse(WaitingToStart.kind)!;
 /// starts its loop, skipping whatever is already done.
 ///
 /// A trajectory waits, recorded once as `waiting-to-start`, when no users are
-/// free, or when its rules let its calls go out as a sign-in that
-/// [loopLimits] sets no limit for, or one whose limit is reached by
-/// trajectories that have users and whose rules allow it. Allowed, not
-/// chosen: a trajectory may switch to any sign-in its rules allow. A
-/// mission's end stops its loops, and a trajectory's close stops its own;
-/// either frees the users and brings up whoever waits, oldest first.
+/// free, or when the newest rules version could let its calls go as a
+/// sign-in that [loopLimits] sets no limit for, or one whose limit is reached
+/// by trajectories that have users and could go as it. Could, not do: a
+/// trajectory may switch to any sign-in the rules allow it. A new rules
+/// version recounts every live trajectory and brings up whoever waits; it
+/// never stops a loop. A mission's end stops its loops, and a trajectory's
+/// close stops its own; either frees the users and brings up whoever waits,
+/// oldest first.
 ///
 /// A step the machine refuses is tried again, through [schedule], after a
 /// wait that doubles from 2s to a minute, for as long as the trajectory is
@@ -68,13 +80,14 @@ Future<void> runLoopLauncher({
   required void Function(String line) say,
   void Function(Duration after, void Function() then) schedule = _later,
 }) async {
-  final started = <TrajectoryId, (MissionId, WhatMayLeaveThisMachine)>{};
+  final started = <TrajectoryId, _Started>{};
   final waiting = <TrajectoryId>{};
+  RulesVersion? rules;
   // The logbook's items and the tries again, taken one at a time.
   late final StreamController<Future<void> Function()> lane;
 
   int holdingUsers(ModelSignInName signIn) => started.entries
-      .where((s) => s.value.$2.allowsModelCall(signIn))
+      .where((s) => s.value.signIns.contains(signIn))
       .where((s) => pools.of(s.key) != null)
       .length;
 
@@ -89,14 +102,10 @@ Future<void> runLoopLauncher({
   }
 
   /// False when the machine refused a step, so trying again may help.
-  Future<bool> bringUp(
-    TrajectoryId trajectory,
-    MissionId mission,
-    WhatMayLeaveThisMachine rules,
-  ) async {
+  Future<bool> bringUp(TrajectoryId trajectory, _Started start) async {
     var held = pools.of(trajectory);
     if (held == null) {
-      for (final signIn in rules.modelSignInsCallsMayGoOutAs) {
+      for (final signIn in start.signIns) {
         switch (loopLimits.of(signIn)) {
           case null:
             await wait(trajectory, 'no loop limit is set for $signIn');
@@ -106,7 +115,7 @@ Future<void> runLoopLauncher({
             return true;
         }
       }
-      final users = pools.freeUsers(trajectory, mission);
+      final users = pools.freeUsers(trajectory, start.mission);
       if (users == null) {
         await wait(trajectory, 'no loop user or suit free');
         return true;
@@ -127,7 +136,7 @@ Future<void> runLoopLauncher({
     }
     final (users, _) = held;
     try {
-      await machine.openSuitPrograms(users.suit, rules.programsNetwork);
+      await machine.openSuitPrograms(users.suit, start.makeup.programsNetwork);
     } on LaunchFailed catch (e) {
       say('${trajectory.hex}: its programs cannot run: ${e.why}');
       return false;
@@ -156,11 +165,7 @@ Future<void> runLoopLauncher({
       lane.add(() async {
         tryPending.remove(trajectory);
         final done = switch (started[trajectory]) {
-          (final mission, final rules) => await bringUp(
-            trajectory,
-            mission,
-            rules,
-          ),
+          final start? => await bringUp(trajectory, start),
           null => true,
         };
         if (done) {
@@ -170,6 +175,16 @@ Future<void> runLoopLauncher({
         }
       });
     });
+  }
+
+  /// Brings up every live trajectory with no users, oldest first.
+  Future<void> bringUpWaiting() async {
+    for (final MapEntry(key: trajectory, value: start)
+        in started.entries.toList()) {
+      if (pools.of(trajectory) == null && !await bringUp(trajectory, start)) {
+        retry(trajectory);
+      }
+    }
   }
 
   /// Stops and frees every trajectory [ending] picks, forgets it, and once
@@ -201,23 +216,15 @@ Future<void> runLoopLauncher({
       pools.free(users.trajectory);
     }
     final gone = [
-      for (final MapEntry(key: trajectory, value: (mission, _))
-          in started.entries)
-        if (ending(trajectory, mission)) trajectory,
+      for (final MapEntry(key: trajectory, value: start) in started.entries)
+        if (ending(trajectory, start.mission)) trajectory,
     ];
     for (final trajectory in gone) {
       router.ended(trajectory);
       waiting.remove(trajectory);
       started.remove(trajectory);
     }
-    if (!stop) return;
-    for (final MapEntry(key: trajectory, value: (mission, rules))
-        in started.entries.toList()) {
-      if (pools.of(trajectory) == null &&
-          !await bringUp(trajectory, mission, rules)) {
-        retry(trajectory);
-      }
-    }
+    if (stop) await bringUpWaiting();
   }
 
   var caughtUp = false;
@@ -242,15 +249,52 @@ Future<void> runLoopLauncher({
           throw EntryUnreadable(id, e.message);
         }
       case Entry(:final id, recorded: final bytes):
-        switch (readForTrajectoryFollowers(bytes, rules: _whatMayLeave)) {
+        switch (readForTrajectoryFollowers(
+          bytes,
+          trajectoryMakeup: TrajectoryMakeup.fromJson,
+          rulesTable: RulesTable.fromJson,
+        )) {
           case NotADecision():
             if (router.route(item) case final trajectory? when caughtUp) {
               deliver(trajectory, item);
             }
-          case TrajectoryStarts(:final trajectory, :final mission, :final rules):
-            started[trajectory] = (mission, rules);
+          case RulesVersionRead(:final version, :final table):
+            final newest = rules = RulesVersion(version, table);
+            for (final MapEntry(key: trajectory, value: start)
+                in started.entries.toList()) {
+              started[trajectory] = (
+                mission: start.mission,
+                makeup: start.makeup,
+                at: start.at,
+                signIns: newest.signInsCallsCouldGoAs(start.at),
+              );
+            }
+            if (caughtUp) await bringUpWaiting();
+          case TrajectoryStarts(
+            :final trajectory,
+            :final mission,
+            :final trajectoryMakeup,
+            :final address,
+            :final containingAddress,
+          ):
+            // The docking station writes a rules version before it admits
+            // anything, so a start before one is not one it wrote.
+            final newest =
+                rules ??
+                (throw EntryUnreadable(
+                  id,
+                  'starts a trajectory before any rules version',
+                ));
+            final at = (address: address, containingAddress: containingAddress);
+            final start = (
+              mission: mission,
+              makeup: trajectoryMakeup,
+              at: at,
+              signIns: newest.signInsCallsCouldGoAs(at),
+            );
+            started[trajectory] = start;
             router.started(trajectory, item);
-            if (caughtUp && !await bringUp(trajectory, mission, rules)) {
+            if (caughtUp && !await bringUp(trajectory, start)) {
               retry(trajectory);
             }
           case EventGoesOnTrajectory(:final trajectory):
@@ -287,9 +331,9 @@ Future<void> runLoopLauncher({
             say('$suit: programs did not close: ${e.why}');
           }
         }
-        for (final MapEntry(key: trajectory, value: (mission, rules))
+        for (final MapEntry(key: trajectory, value: start)
             in started.entries.toList()) {
-          if (!await bringUp(trajectory, mission, rules)) retry(trajectory);
+          if (!await bringUp(trajectory, start)) retry(trajectory);
         }
     }
   }
@@ -322,16 +366,4 @@ final class EntryUnreadable implements Exception {
 
   @override
   String toString() => 'cannot read ${entry.hex}: $why';
-}
-
-/// What [json] lets leave this machine, read as flight rules; null when it
-/// isn't flight rules.
-WhatMayLeaveThisMachine? _whatMayLeave(Object? json) {
-  final object = JsonObject.parse(json);
-  if (object == null) return null;
-  try {
-    return FlightRules.fromJson(object).whatMayLeaveThisMachine;
-  } on FormatException {
-    return null;
-  }
 }
