@@ -135,7 +135,7 @@ void main() {
     null,
     Uint8List.fromList(
       utf8.encode(
-        '{"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
+        '{"decisionFormat":2,"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
         '"translatedEvent":{"case":"message-said",'
         '"addressInExternalSystem":"${threadOf(n)}",'
         '"containingAddress":"teams:19:x",'
@@ -155,7 +155,7 @@ void main() {
     null,
     Uint8List.fromList(
       utf8.encode(
-        '{"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
+        '{"decisionFormat":2,"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
         '"translatedEvent":{"case":"message-said",'
         '"addressInExternalSystem":"teams:19:x;messageid=$n",'
         '"containingAddress":"teams:19:x",'
@@ -190,7 +190,7 @@ void main() {
     null,
     Uint8List.fromList(
       utf8.encode(
-        '{"event":"${(0xc000 + n).toRadixString(16).padLeft(64, '0')}",'
+        '{"decisionFormat":2,"event":"${(0xc000 + n).toRadixString(16).padLeft(64, '0')}",'
         '"by":"rules","translatedEvent":'
         '{"case":"person-asked-to-close-trajectory",'
         '"addressInExternalSystem":"teams:19:x;messageid=$n",'

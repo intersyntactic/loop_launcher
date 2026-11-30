@@ -29,5 +29,5 @@ dependency_overrides:
   is_docking_station_api:
     git:
       url: https://github.com/intersyntactic/docking_station.git
-      ref: 559fcad5a5fad7e793d65e661e73479b3de6cd51
+      ref: 7cd45e85e58b91402ad4e1e731ba405f9161fc8e
       path: docking_station_api
