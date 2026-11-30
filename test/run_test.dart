@@ -8,21 +8,38 @@ import 'dart:typed_data';
 import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser, Suit;
 import 'package:is_docking_station_api/is_docking_station_api.dart'
     show
-        DecisionEntryKind,
+        DockingStationEntryKind,
         MissionEnded,
         NoTranslatorForSource,
         OperatorName,
         TrajectoryClosedByOperator,
         encodeDecision;
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show AddressInExternalSystem;
 import 'package:is_flight_rules/is_flight_rules.dart'
-    show FlightRules, ProgramsNetwork, WhatMayLeaveThisMachine;
+    show
+        AnyEffort,
+        AnyModel,
+        InThread,
+        MayChooseCallSettings,
+        Person,
+        ProgramsNetwork,
+        RulesTable,
+        TrajectoryMakeup;
 import 'package:is_logbook_client/is_logbook_client.dart'
     show CaughtUp, Entry, Kind, ObjectId, Subscribed;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
 import 'package:is_shapes/is_shapes.dart'
-    show DecidedBy, MissionId, TrajectoryId;
+    show
+        ActorId,
+        DecidedBy,
+        MissionId,
+        PersonAccounts,
+        PersonName,
+        RuleName,
+        TrajectoryId;
 import 'package:test/test.dart';
 
 void main() {
@@ -62,64 +79,103 @@ void main() {
   Entry said(TrajectoryId on, ObjectId previous, String text) =>
       entry(turn, previous, Uint8List.fromList(utf8.encode(text)), on: on);
 
-  // Rules whose model calls may go out as [signIns], starting on the first,
-  // with no web grants, no programs and no given tools.
-  String rulesJson(List<String> signIns) {
-    final names = [for (final s in signIns) ModelSignInName.parse(s)!];
-    return jsonEncode(
-      FlightRules.of(
-        whatMayLeaveThisMachine: WhatMayLeaveThisMachine(
-          modelSignInsCallsMayGoOutAs: names,
-          fetchesMayReach: const [],
-          webRequestsMayReach: const [],
-          programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
-        ),
-        startingModel: ModelAndSignIn(
-          signIn: names.first,
-          model: ModelName.parse('m')!,
-        ),
-        programsItMayRun: const [],
-        programsItNeeds: const [],
-        givenTools: const [],
-      )!.toJson(),
+  // The thread of the admission numbered [n].
+  String threadOf(int n) => 'teams:19:x;messageid=$n';
+
+  // A rules version starting every trajectory's calls on [starting], and
+  // letting the one [admitted] numbered n also choose each of [choices][n].
+  Entry rulesVersion({
+    String starting = 'team',
+    Map<int, List<String>> choices = const {},
+  }) {
+    final nick = PersonName.parse('nick')!;
+    final table = RulesTable.of(
+      startingModel: ModelAndSignIn(
+        signIn: ModelSignInName.parse(starting)!,
+        model: ModelName.parse('m')!,
+      ),
+      people: PersonAccounts.of({
+        nick: {ActorId.parse('teams:t/p')!},
+      }),
+      rules: [
+        for (final MapEntry(key: n, value: signIns) in choices.entries)
+          for (final signIn in signIns)
+            MayChooseCallSettings(
+              name: RuleName.parse('choose-$signIn-$n')!,
+              who: Person(nick),
+              where: InThread(AddressInExternalSystem.parse(threadOf(n))!),
+              signIn: ModelSignInName.parse(signIn)!,
+              models: const AnyModel(),
+              effort: const AnyEffort(),
+            ),
+      ],
+    )!;
+    return entry(
+      DockingStationEntryKind.rulesVersion,
+      null,
+      Uint8List.fromList(utf8.encode(jsonEncode(table.toJson()))),
     );
   }
 
-  // An admission that starts a mission and its first trajectory, under
-  // [rulesJson] for [signIns], or [rules] when given. [n] keeps each one's
-  // bytes, and so its ids, its own.
-  Entry admitted(int n, List<String> signIns, {String? rules}) => entry(
-    DecisionEntryKind.eventAdmittedToMission,
+  // A makeup with no programs and no given tools.
+  final makeupJson = jsonEncode(
+    TrajectoryMakeup.of(
+      programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
+      programsItMayRun: const [],
+      programsItNeeds: const [],
+      givenTools: const [],
+    )!.toJson(),
+  );
+
+  // An admission that starts a mission and its first trajectory, in the
+  // thread [threadOf] names, made up of [makeupJson] or [makeup] when given.
+  // [n] keeps each one's bytes, and so its ids, its own.
+  Entry admitted(int n, {String? makeup}) => entry(
+    DockingStationEntryKind.eventAdmittedToMission,
     null,
     Uint8List.fromList(
       utf8.encode(
-        '{"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
+        '{"decisionFormat":2,"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
         '"translatedEvent":{"case":"message-said",'
-        '"addressInExternalSystem":"teams:19:x;messageid=$n",'
+        '"addressInExternalSystem":"${threadOf(n)}",'
         '"containingAddress":"teams:19:x",'
         '"key":"message:$n","node":{"shape":"UserSaid",'
         '"author":"teams:t/p","source":"19:x;messageid=$n|1","text":"hi"}},'
         '"startsTrajectory":true,"startsMission":true,'
-        '"rules":${rules ?? rulesJson(signIns)},'
+        '"trajectoryMakeup":${makeup ?? makeupJson},'
         '"startsTurn":true}',
       ),
     ),
   );
 
-  // Something said, [n] keeping its bytes its own, admitted under
-  // [placement]: `"trajectory":…` to go on one, `"mission":…` to join one.
-  Entry admittedWithout(int n, String placement) => entry(
-    DecisionEntryKind.eventAdmittedToMission,
+  // Something said on [trajectory], [n] keeping its bytes its own.
+  Entry saidOn(int n, TrajectoryId trajectory) => entry(
+    DockingStationEntryKind.eventAdmittedToMission,
     null,
     Uint8List.fromList(
       utf8.encode(
-        '{"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
+        '{"decisionFormat":2,"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
         '"translatedEvent":{"case":"message-said",'
         '"addressInExternalSystem":"teams:19:x;messageid=$n",'
         '"containingAddress":"teams:19:x",'
         '"key":"message:$n","node":{"shape":"UserSaid",'
         '"author":"teams:t/p","source":"19:x;messageid=$n|1","text":"hi"}},'
-        '$placement,"startsTurn":true}',
+        '"trajectory":"${trajectory.hex}","startsTurn":true}',
+      ),
+    ),
+  );
+
+  // Someone joining the thread [mission] is in, [n] keeping its bytes its own.
+  Entry joined(int n, MissionId mission) => entry(
+    DockingStationEntryKind.eventAdmittedToMission,
+    null,
+    Uint8List.fromList(
+      utf8.encode(
+        '{"decisionFormat":2,"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
+        '"translatedEvent":{"case":"actors-joined-address",'
+        '"addressInExternalSystem":"teams:19:x",'
+        '"key":"join:$n","joiners":["teams:t/q"]},'
+        '"mission":"${mission.hex}"}',
       ),
     ),
   );
@@ -144,11 +200,11 @@ void main() {
 
   // A person's close of [admitted]'s trajectory.
   Entry closed(Entry admitted, int n) => entry(
-    DecisionEntryKind.trajectoryClosed,
+    DockingStationEntryKind.trajectoryClosed,
     null,
     Uint8List.fromList(
       utf8.encode(
-        '{"event":"${(0xc000 + n).toRadixString(16).padLeft(64, '0')}",'
+        '{"decisionFormat":2,"event":"${(0xc000 + n).toRadixString(16).padLeft(64, '0')}",'
         '"by":"rules","translatedEvent":'
         '{"case":"person-asked-to-close-trajectory",'
         '"addressInExternalSystem":"teams:19:x;messageid=$n",'
@@ -286,15 +342,16 @@ void main() {
   test('an admission placed on a live trajectory goes to its loop; one on a '
       'trajectory not live, a join and a refusal go to none', () async {
     final l = launch(users: 1, loopLimits: 'team:4');
-    final start = admitted(1, ['team']);
+    final start = admitted(1);
     l.logbook
+      ..add(rulesVersion())
       ..add(start)
       ..add(const CaughtUp(null));
     await pumpEventQueue();
     final trajectory = trajectoryOf(start);
-    final followUp = admittedWithout(2, '"trajectory":"${trajectory.hex}"');
-    final elsewhere = admittedWithout(3, '"trajectory":"${'a7' * 32}"');
-    final join = admittedWithout(4, '"mission":"${missionOf(start).hex}"');
+    final followUp = saidOn(2, trajectory);
+    final elsewhere = saidOn(3, TrajectoryId.parse('a7' * 32)!);
+    final join = joined(4, missionOf(start));
     l.logbook
       ..add(followUp)
       ..add(elsewhere)
@@ -302,9 +359,10 @@ void main() {
       ..add(notAdmitted());
     await pumpEventQueue();
     expect(l.delivered.last, (trajectory, followUp));
-    expect([
-      for (final (_, e) in l.delivered) e.kind.name,
-    ], ['users-assigned-to-trajectory', 'event-admitted-to-mission']);
+    expect(
+      [for (final (_, e) in l.delivered) e.kind.name],
+      ['users-assigned-to-trajectory', 'event-admitted-to-mission'],
+    );
     expect(l.router.history(trajectory), [start, l.sent.single, followUp]);
 
     await l.logbook.close();
@@ -315,9 +373,10 @@ void main() {
       'was down is stopped once caught up, before its user is handed out '
       'again', () async {
     final l = launch(users: 1, loopLimits: 'team:4');
-    final p1 = admitted(1, ['team']);
-    final p2 = admitted(2, ['team']);
+    final p1 = admitted(1);
+    final p2 = admitted(2);
     l.logbook
+      ..add(rulesVersion())
       ..add(p1)
       ..add(assigned(trajectoryOf(p1), missionOf(p1), 1))
       ..add(closed(p1, 1))
@@ -344,13 +403,23 @@ void main() {
       'the oldest waiting starts first', () async {
     final l = launch(users: 3, loopLimits: 'team:2,other:9');
     final [p1, p2, p3, p4, p5] = [
-      admitted(1, ['team']),
-      admitted(2, ['team']),
-      admitted(3, ['team']),
-      admitted(4, ['other']),
-      admitted(5, ['other']),
+      admitted(1),
+      admitted(2),
+      admitted(3),
+      admitted(4),
+      admitted(5),
     ];
     l.logbook
+      ..add(
+        rulesVersion(
+          starting: 'other',
+          choices: {
+            1: ['team'],
+            2: ['team'],
+            3: ['team'],
+          },
+        ),
+      )
       ..add(const CaughtUp(null))
       ..add(p1)
       ..add(p2)
@@ -405,11 +474,9 @@ void main() {
   test('a restart reads who is waiting from the logbook, and does not '
       'record it again', () async {
     final l = launch(users: 3, loopLimits: 'team:1');
-    final [p1, p2] = [
-      admitted(1, ['team']),
-      admitted(2, ['team']),
-    ];
+    final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
+      ..add(rulesVersion())
       ..add(p1)
       ..add(p2)
       ..add(
@@ -433,15 +500,27 @@ void main() {
   test('each sign-in has its own limit; a trajectory holds a place under '
       'every sign-in its rules allow, and waits on one with no limit '
       'set', () async {
-    final l = launch(users: 5, loopLimits: 'claude:1,chatgpt:1');
+    final l = launch(users: 5, loopLimits: 'claude:1,chatgpt:1,start:9');
     final [p1, p2, p3, p4, p5] = [
-      admitted(1, ['claude']),
-      admitted(2, ['chatgpt']),
-      admitted(3, ['claude']),
-      admitted(4, ['claude', 'chatgpt']),
-      admitted(5, ['other']),
+      admitted(1),
+      admitted(2),
+      admitted(3),
+      admitted(4),
+      admitted(5),
     ];
     l.logbook
+      ..add(
+        rulesVersion(
+          starting: 'start',
+          choices: {
+            1: ['claude'],
+            2: ['chatgpt'],
+            3: ['claude'],
+            4: ['claude', 'chatgpt'],
+            5: ['other'],
+          },
+        ),
+      )
       ..add(const CaughtUp(null))
       ..add(p1)
       ..add(p2)
@@ -481,12 +560,9 @@ void main() {
   test("a closed trajectory's loop stops and its users go to the oldest "
       'waiting; its mission and the others run on', () async {
     final l = launch(users: 2, loopLimits: 'team:4');
-    final [p1, p2, p3] = [
-      admitted(1, ['team']),
-      admitted(2, ['team']),
-      admitted(3, ['team']),
-    ];
+    final [p1, p2, p3] = [admitted(1), admitted(2), admitted(3)];
     l.logbook
+      ..add(rulesVersion())
       ..add(const CaughtUp(null))
       ..add(p1)
       ..add(p2)
@@ -521,11 +597,9 @@ void main() {
   test("an operator's close stops the loop and frees its users as a "
       "person's does", () async {
     final l = launch(users: 1, loopLimits: 'team:4');
-    final [p1, p2] = [
-      admitted(1, ['team']),
-      admitted(2, ['team']),
-    ];
+    final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
+      ..add(rulesVersion())
       ..add(const CaughtUp(null))
       ..add(p1)
       ..add(p2);
@@ -556,11 +630,9 @@ void main() {
 
   test('a closed trajectory that was waiting never starts', () async {
     final l = launch(users: 1, loopLimits: 'team:4');
-    final [p1, p2] = [
-      admitted(1, ['team']),
-      admitted(2, ['team']),
-    ];
+    final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
+      ..add(rulesVersion())
       ..add(const CaughtUp(null))
       ..add(p1)
       ..add(p2)
@@ -578,12 +650,18 @@ void main() {
   });
 
   test('a trajectory allowed two sign-ins uses up both limits', () async {
-    final l = launch(users: 3, loopLimits: 'claude:1,chatgpt:1');
-    final [p1, p2] = [
-      admitted(1, ['claude', 'chatgpt']),
-      admitted(2, ['chatgpt']),
-    ];
+    final l = launch(users: 3, loopLimits: 'claude:1,chatgpt:1,start:9');
+    final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
+      ..add(
+        rulesVersion(
+          starting: 'start',
+          choices: {
+            1: ['claude', 'chatgpt'],
+            2: ['chatgpt'],
+          },
+        ),
+      )
       ..add(const CaughtUp(null))
       ..add(p1)
       ..add(p2);
@@ -602,8 +680,9 @@ void main() {
     final l = launch(users: 1, loopLimits: 'team:4');
     l.machine.refusedStarts = 2;
     l.logbook
+      ..add(rulesVersion())
       ..add(const CaughtUp(null))
-      ..add(admitted(1, ['team']));
+      ..add(admitted(1));
     await pumpEventQueue();
     expect(
       [for (final (after, _) in l.scheduled) after],
@@ -638,8 +717,9 @@ void main() {
   test('a trajectory closed while its try waits is not tried', () async {
     final l = launch(users: 1, loopLimits: 'team:4');
     l.machine.refusedStarts = 1;
-    final p = admitted(1, ['team']);
+    final p = admitted(1);
     l.logbook
+      ..add(rulesVersion())
       ..add(const CaughtUp(null))
       ..add(p);
     await pumpEventQueue();
@@ -656,25 +736,105 @@ void main() {
     await l.run;
   });
 
-  test('an admission under rules this version cannot read stops it, naming '
+  test('an admission whose makeup this version cannot read stops it, naming '
       'the entry', () async {
     final l = launch(users: 1, loopLimits: 'team:4');
-    final old = admitted(1, ['team'], rules: '{"whatMayLeaveThisMachine":{}}');
+    final old = admitted(1, makeup: '{"whatMayLeaveThisMachine":{}}');
     final stopped = expectLater(
       l.run,
       throwsA(isA<EntryUnreadable>().having((e) => e.entry, 'entry', old.id)),
     );
-    l.logbook.add(old);
+    l.logbook
+      ..add(rulesVersion())
+      ..add(old);
     await stopped;
     expect(l.machine.calls, isEmpty);
   });
+
+  test('a start before any rules version stops it, naming the entry', () async {
+    final l = launch(users: 1, loopLimits: 'team:4');
+    final early = admitted(1);
+    final stopped = expectLater(
+      l.run,
+      throwsA(
+        isA<EntryUnreadable>()
+            .having((e) => e.entry, 'entry', early.id)
+            .having((e) => e.why, 'why', contains('before any rules version')),
+      ),
+    );
+    l.logbook.add(early);
+    await stopped;
+    expect(l.machine.calls, isEmpty);
+  });
+
+  test(
+    'a new rules version recounts: one waiting on a sign-in it can no '
+    'longer go as starts, and a running loop now over a limit runs on',
+    () async {
+      final l = launch(users: 3, loopLimits: 'team:9,claude:1');
+      final [p1, p2, p3] = [admitted(1), admitted(2), admitted(3)];
+      l.logbook
+        ..add(
+          rulesVersion(
+            choices: {
+              1: ['claude'],
+              2: ['claude'],
+            },
+          ),
+        )
+        ..add(const CaughtUp(null))
+        ..add(p1)
+        ..add(p2);
+      await pumpEventQueue();
+      expect(kindsOf(l.sent), [
+        'users-assigned-to-trajectory',
+        'waiting-to-start', // p2: claude is at its limit
+      ]);
+      l.machine.calls.clear();
+
+      // p2 may no longer choose claude, so it starts; p1 keeps its loop.
+      l.logbook.add(
+        rulesVersion(
+          choices: {
+            1: ['claude'],
+          },
+        ),
+      );
+      await pumpEventQueue();
+      expect(kindsOf(l.sent.skip(2)), ['users-assigned-to-trajectory']);
+      expect(
+        UsersAssignedToTrajectory.decode(l.sent[2].body)!.trajectory,
+        trajectoryOf(p2),
+      );
+
+      // Every trajectory may now choose claude: p3 waits, p1 and p2 run on.
+      l.logbook
+        ..add(
+          rulesVersion(
+            choices: {
+              1: ['claude'],
+              2: ['claude'],
+              3: ['claude'],
+            },
+          ),
+        )
+        ..add(p3);
+      await pumpEventQueue();
+      expect(kindsOf(l.sent.skip(3)), ['waiting-to-start']);
+      expect(l.machine.calls.where((c) => c.startsWith('stop')), isEmpty);
+
+      await l.logbook.close();
+      await l.run;
+    },
+  );
 
   test('a try due after the logbook ends does nothing', () async {
     final l = launch(users: 1, loopLimits: 'team:4');
     l.machine.refusedStarts = 1;
     l.logbook
+      ..add(rulesVersion())
       ..add(const CaughtUp(null))
-      ..add(admitted(1, ['team']));
+      ..add(admitted(1));
     await pumpEventQueue();
     await l.logbook.close();
     await l.run;
