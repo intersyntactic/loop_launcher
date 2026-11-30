@@ -157,10 +157,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_airlock_api
-      sha256: "3e17a35fa3673cd9515818f71a0fb289e21acb46ba5608d6fb5187ada761d05d"
+      sha256: b4a8c23df70fd99bf11e2ad4c359fd140ab8ef45103ffe4e23ebf097b426935a
       url: "https://pub.dev"
     source: hosted
-    version: "0.27.0"
+    version: "0.28.0"
   is_annotation_shapes:
     dependency: transitive
     description:
