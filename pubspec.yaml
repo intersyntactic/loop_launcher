@@ -23,11 +23,3 @@ dev_dependencies:
   is_conversation_vocabulary: ^0.3.0
   lints: ^6.1.0
   test: ^1.33.0
-
-# Until is_docking_station_api 0.15.0 is on pub.dev.
-dependency_overrides:
-  is_docking_station_api:
-    git:
-      url: https://github.com/intersyntactic/docking_station.git
-      ref: 7cd45e85e58b91402ad4e1e731ba405f9161fc8e
-      path: docking_station_api

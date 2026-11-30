@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser, Suit;
 import 'package:is_docking_station_api/is_docking_station_api.dart'
     show
-        DecisionEntryKind,
+        DockingStationEntryKind,
         MissionEnded,
         NoTranslatorForSource,
         OperatorName,
@@ -111,7 +111,7 @@ void main() {
       ],
     )!;
     return entry(
-      DecisionEntryKind.rulesVersion,
+      DockingStationEntryKind.rulesVersion,
       null,
       Uint8List.fromList(utf8.encode(jsonEncode(table.toJson()))),
     );
@@ -131,7 +131,7 @@ void main() {
   // thread [threadOf] names, made up of [makeupJson] or [makeup] when given.
   // [n] keeps each one's bytes, and so its ids, its own.
   Entry admitted(int n, {String? makeup}) => entry(
-    DecisionEntryKind.eventAdmittedToMission,
+    DockingStationEntryKind.eventAdmittedToMission,
     null,
     Uint8List.fromList(
       utf8.encode(
@@ -148,10 +148,9 @@ void main() {
     ),
   );
 
-  // Something said, [n] keeping its bytes its own, admitted under
-  // [placement]: `"trajectory":…` to go on one, `"mission":…` to join one.
-  Entry admittedWithout(int n, String placement) => entry(
-    DecisionEntryKind.eventAdmittedToMission,
+  // Something said on [trajectory], [n] keeping its bytes its own.
+  Entry saidOn(int n, TrajectoryId trajectory) => entry(
+    DockingStationEntryKind.eventAdmittedToMission,
     null,
     Uint8List.fromList(
       utf8.encode(
@@ -161,7 +160,22 @@ void main() {
         '"containingAddress":"teams:19:x",'
         '"key":"message:$n","node":{"shape":"UserSaid",'
         '"author":"teams:t/p","source":"19:x;messageid=$n|1","text":"hi"}},'
-        '$placement,"startsTurn":true}',
+        '"trajectory":"${trajectory.hex}","startsTurn":true}',
+      ),
+    ),
+  );
+
+  // Someone joining the thread [mission] is in, [n] keeping its bytes its own.
+  Entry joined(int n, MissionId mission) => entry(
+    DockingStationEntryKind.eventAdmittedToMission,
+    null,
+    Uint8List.fromList(
+      utf8.encode(
+        '{"decisionFormat":2,"event":"${n.toRadixString(16).padLeft(64, '0')}","by":"rules",'
+        '"translatedEvent":{"case":"actors-joined-address",'
+        '"addressInExternalSystem":"teams:19:x",'
+        '"key":"join:$n","joiners":["teams:t/q"]},'
+        '"mission":"${mission.hex}"}',
       ),
     ),
   );
@@ -186,7 +200,7 @@ void main() {
 
   // A person's close of [admitted]'s trajectory.
   Entry closed(Entry admitted, int n) => entry(
-    DecisionEntryKind.trajectoryClosed,
+    DockingStationEntryKind.trajectoryClosed,
     null,
     Uint8List.fromList(
       utf8.encode(
@@ -335,9 +349,9 @@ void main() {
       ..add(const CaughtUp(null));
     await pumpEventQueue();
     final trajectory = trajectoryOf(start);
-    final followUp = admittedWithout(2, '"trajectory":"${trajectory.hex}"');
-    final elsewhere = admittedWithout(3, '"trajectory":"${'a7' * 32}"');
-    final join = admittedWithout(4, '"mission":"${missionOf(start).hex}"');
+    final followUp = saidOn(2, trajectory);
+    final elsewhere = saidOn(3, TrajectoryId.parse('a7' * 32)!);
+    final join = joined(4, missionOf(start));
     l.logbook
       ..add(followUp)
       ..add(elsewhere)

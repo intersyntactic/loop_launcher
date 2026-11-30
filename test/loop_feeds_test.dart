@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser;
 import 'package:is_docking_station_api/is_docking_station_api.dart'
-    show DecisionEntryKind;
+    show DockingStationEntryKind;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_loop_launcher/is_loop_launcher.dart';
 import 'package:test/test.dart';
@@ -103,7 +103,7 @@ void main() {
 
   test('a loop gets its admissions, replayed and live, and never a relayed '
       'event, even subscribed to its kind', () async {
-    final admittedKind = DecisionEntryKind.eventAdmittedToMission;
+    final admittedKind = DockingStationEntryKind.eventAdmittedToMission;
     final eventKind = Kind.parse('teams-event')!;
     final raw = entry(eventKind, null, 'first message');
     final admission = entry(admittedKind, null, raw.id.hex);
