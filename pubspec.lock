@@ -189,10 +189,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_docking_station_api
-      sha256: fd9903e90a012defa263cd4c606780df0a2b02a9ce0e4b746bb0c0e599e0f3a9
+      sha256: "3aad6858289b688eb9b4e1459345fe1a1775c147f8d1ca153ec587d6734e79b3"
       url: "https://pub.dev"
     source: hosted
-    version: "0.15.0"
+    version: "0.16.0"
   is_file_request_vocabulary:
     dependency: transitive
     description:
