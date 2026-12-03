@@ -37,6 +37,7 @@ import 'package:is_shapes/is_shapes.dart'
     show
         ActorId,
         DecidedBy,
+        EntryId,
         MissionId,
         PersonAccounts,
         PersonName,
@@ -200,6 +201,11 @@ void main() {
     return entry(kind, null, body);
   }
 
+  TrajectoryId trajectoryOf(Entry admitted) =>
+      TrajectoryId.startedBy(EntryId.parse(admitted.id.hex)!);
+  MissionId missionOf(Entry admitted) =>
+      MissionId.startedBy(EntryId.parse(admitted.id.hex)!);
+
   // A person's close of [admitted]'s trajectory.
   Entry closed(Entry admitted, int n) => entry(
     DockingStationEntryKind.trajectoryClosed,
@@ -212,16 +218,12 @@ void main() {
         '"addressInExternalSystem":"teams:19:x;messageid=$n",'
         '"containingAddress":"teams:19:x","key":"invoke:$n",'
         '"from":"teams:t/p","message":"19:x;messageid=$n|1",'
-        '"trajectory":"${TrajectoryId.of(admitted.recorded).hex}"},'
-        '"trajectory":"${TrajectoryId.of(admitted.recorded).hex}",'
-        '"mission":"${MissionId.of(admitted.recorded).hex}"}',
+        '"trajectory":"${trajectoryOf(admitted).hex}"},'
+        '"trajectory":"${trajectoryOf(admitted).hex}",'
+        '"mission":"${missionOf(admitted).hex}"}',
       ),
     ),
   );
-
-  TrajectoryId trajectoryOf(Entry admitted) =>
-      TrajectoryId.of(admitted.recorded);
-  MissionId missionOf(Entry admitted) => MissionId.of(admitted.recorded);
 
   // An operator's close of [admitted]'s trajectory, which names no event.
   Entry closedByOperator(Entry admitted) {

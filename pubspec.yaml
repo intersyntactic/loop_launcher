@@ -11,15 +11,21 @@ environment:
   sdk: ^3.13.0
 
 dependencies:
-  checked_json: ^0.4.0
-  is_airlock_api: ^0.28.0
-  is_docking_station_api: ^0.16.0
-  is_flight_rules: ^0.16.0
-  is_logbook_client: ^0.4.0
-  is_model_vocabulary: ^0.5.0
-  is_shapes: ^0.6.0
+  checked_json: ^0.5.0
+  is_airlock_api: ^0.29.0
+  is_docking_station_api: ^0.18.0
+  is_flight_rules: ^0.17.0
+  is_logbook_client: ^0.5.0
+  is_model_vocabulary: ^0.5.1
+  is_shapes: ^0.7.0
 
 dev_dependencies:
-  is_conversation_vocabulary: ^0.3.0
+  is_conversation_vocabulary: ^0.3.3
   lints: ^6.1.0
   test: ^1.33.0
+
+dependency_overrides:
+  is_flight_rules:
+    git:
+      url: https://github.com/intersyntactic/flight_rules.git
+      ref: 9305ca1d0835a8e09cb73f69beb6556238c3b2c5
