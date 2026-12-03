@@ -128,7 +128,14 @@ Future<void> runLoopLauncher({
         return false;
       }
       if (users == null) {
-        await wait(trajectory, 'no loop user or suit free');
+        final (:loopUsers, :suits) = usersToHandOut.notYetStopped;
+        await wait(
+          trajectory,
+          loopUsers.isEmpty && suits.isEmpty
+              ? 'no loop user or suit free'
+              : 'no loop user or suit free; not yet stopped: '
+                    '${[...loopUsers, ...suits].join(', ')}',
+        );
         return true;
       }
       final root = await send(
