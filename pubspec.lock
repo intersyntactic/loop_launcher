@@ -241,6 +241,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.0"
+  is_pool_user_vocabulary:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: fd5ba399b22c3b3aa386f243209e456faa7fb43b
+      resolved-ref: fd5ba399b22c3b3aa386f243209e456faa7fb43b
+      url: "https://github.com/intersyntactic/pool_user_vocabulary"
+    source: git
+    version: "0.2.0"
   is_program_request_vocabulary:
     dependency: transitive
     description:

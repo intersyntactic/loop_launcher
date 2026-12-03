@@ -1,15 +1,11 @@
 import 'dart:io';
 
-import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser, Suit;
 import 'package:is_flight_rules/is_flight_rules.dart' show ProgramsNetwork;
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart';
 
 /// What loop_launcher asks of the machine for a trajectory. Each call throws
 /// [LaunchFailed] when it did not do what it says.
 abstract interface class StartsAndStopsTrajectoryProcesses {
-  /// Stops [suit]'s programs, then empties its home and ends every process
-  /// running as it.
-  Future<void> wipeSuit(Suit suit);
-
   Future<void> openSuitPrograms(Suit suit, ProgramsNetwork network);
 
   Future<void> closeSuitPrograms(Suit suit);
@@ -57,8 +53,9 @@ final class SystemdUnits implements StartsAndStopsTrajectoryProcesses {
     ProgramsNetwork.sharesThisMachinesNetwork => 'program-open@$suit',
   };
 
-  @override
-  Future<void> wipeSuit(Suit suit) async {
+  /// Stops [suit]'s programs, then empties its home and ends every process
+  /// running as it. Only a pooled suit is ever wiped.
+  Future<void> wipeSuit(PooledSuit suit) async {
     await closeSuitPrograms(suit);
     await _run(['start', 'suit-wipe@$suit']);
   }

@@ -1,0 +1,168 @@
+import 'dart:collection';
+
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart';
+import 'package:is_shapes/is_shapes.dart' show MissionId, TrajectoryId;
+
+import 'starts_and_stops_trajectory_processes.dart';
+import 'users_assigned_to_trajectory.dart';
+
+/// The users this box hands its trajectories, and which trajectory holds
+/// which. Rebuilt from the logbook on every start.
+///
+/// [UserPools] for a box with pools of loop users and suits, where each
+/// suit is wiped before it is handed out; [OneUserBox] for a box whose one
+/// user, root, runs everything and is never wiped.
+sealed class UsersToHandOut {
+  final _held = <TrajectoryId, (UsersAssignedToTrajectory, ObjectId)>{};
+
+  /// Every loop user this box can hand out, held or not.
+  List<LoopUser> get loopUsers;
+
+  /// The loop users and suits no trajectory holds.
+  ({List<LoopUser> loopUsers, List<Suit> suits}) get unheld;
+
+  /// [trajectory]'s users and its chain root, if it has been handed any.
+  (UsersAssignedToTrajectory, ObjectId)? of(TrajectoryId trajectory) =>
+      _held[trajectory];
+
+  Iterable<(UsersAssignedToTrajectory, ObjectId)> get live => _held.values;
+
+  /// The trajectory [user] runs, if any.
+  TrajectoryId? heldBy(LoopUser user) {
+    for (final (users, _) in _held.values) {
+      if (users.loopUser == user) return users.trajectory;
+    }
+    return null;
+  }
+
+  /// Free users for [trajectory], ready to hand out but not yet taken; null
+  /// when none is free. Throws [LaunchFailed] when they could not be made
+  /// ready.
+  Future<UsersAssignedToTrajectory?> ready(
+    TrajectoryId trajectory,
+    MissionId mission,
+  );
+
+  /// Takes [users], recorded at [root]. False, taking nothing, when this box
+  /// does not hand out users like them.
+  bool take(UsersAssignedToTrajectory users, ObjectId root);
+
+  /// Frees [trajectory]'s users, if it holds any.
+  void free(TrajectoryId trajectory);
+}
+
+/// Pools of `loop-<n>` and `suit-<n>`, the same size, each trajectory taking
+/// one of each. A suit is wiped before it is handed out.
+final class UserPools extends UsersToHandOut {
+  UserPools({
+    required int size,
+    Future<void> Function(PooledSuit suit)? wipeSuit,
+  }) : _all = [
+         for (var n = 1; n <= size; n++) PooledLoopUser.parse('loop-$n')!,
+       ],
+       _freeSuits = SplayTreeSet.of([
+         for (var n = 1; n <= size; n++) PooledSuit.parse('suit-$n')!,
+       ], (a, b) => a.n.compareTo(b.n)),
+       _wipeSuit = wipeSuit ?? SystemdUnits().wipeSuit {
+    _freeLoops.addAll(_all);
+  }
+
+  final List<PooledLoopUser> _all;
+  final _freeLoops = SplayTreeSet<PooledLoopUser>((a, b) => a.n.compareTo(b.n));
+  final SplayTreeSet<PooledSuit> _freeSuits;
+  final Future<void> Function(PooledSuit suit) _wipeSuit;
+
+  @override
+  List<LoopUser> get loopUsers => _all;
+
+  @override
+  ({List<LoopUser> loopUsers, List<Suit> suits}) get unheld =>
+      (loopUsers: [..._freeLoops], suits: [..._freeSuits]);
+
+  @override
+  Future<UsersAssignedToTrajectory?> ready(
+    TrajectoryId trajectory,
+    MissionId mission,
+  ) async {
+    final (loop, suit) = (_freeLoops.firstOrNull, _freeSuits.firstOrNull);
+    if (loop == null || suit == null) return null;
+    await _wipeSuit(suit);
+    return UsersAssignedToTrajectory(
+      trajectory: trajectory,
+      mission: mission,
+      loopUser: loop,
+      suit: suit,
+    );
+  }
+
+  @override
+  bool take(UsersAssignedToTrajectory users, ObjectId root) {
+    if ((users.loopUser, users.suit) case (
+      final PooledLoopUser loop,
+      final PooledSuit suit,
+    )) {
+      _freeLoops.remove(loop);
+      _freeSuits.remove(suit);
+      _held[users.trajectory] = (users, root);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void free(TrajectoryId trajectory) {
+    if (_held.remove(trajectory) case (final users, _)?) {
+      if ((users.loopUser, users.suit) case (
+        final PooledLoopUser loop,
+        final PooledSuit suit,
+      )) {
+        _freeLoops.add(loop);
+        _freeSuits.add(suit);
+      }
+    }
+  }
+}
+
+/// Root alone, as both loop user and suit, for one trajectory at a time.
+/// Root holds the box's sign-ins, so it is never wiped.
+final class OneUserBox extends UsersToHandOut {
+  @override
+  List<LoopUser> get loopUsers => const [OneUser.root];
+
+  bool get _free => _held.isEmpty;
+
+  @override
+  ({List<LoopUser> loopUsers, List<Suit> suits}) get unheld => _free
+      ? (loopUsers: const [OneUser.root], suits: const [OneUser.root])
+      : (loopUsers: const [], suits: const []);
+
+  @override
+  Future<UsersAssignedToTrajectory?> ready(
+    TrajectoryId trajectory,
+    MissionId mission,
+  ) async => _free
+      ? UsersAssignedToTrajectory(
+          trajectory: trajectory,
+          mission: mission,
+          loopUser: OneUser.root,
+          suit: OneUser.root,
+        )
+      : null;
+
+  /// Taking the users root already holds for the same trajectory is done
+  /// already: what loop_launcher sends comes back on its subscription.
+  @override
+  bool take(UsersAssignedToTrajectory users, ObjectId root) {
+    if (users.loopUser != OneUser.root ||
+        users.suit != OneUser.root ||
+        !(_free || _held.containsKey(users.trajectory))) {
+      return false;
+    }
+    _held[users.trajectory] = (users, root);
+    return true;
+  }
+
+  @override
+  void free(TrajectoryId trajectory) => _held.remove(trajectory);
+}

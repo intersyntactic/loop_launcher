@@ -5,7 +5,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser, Suit;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_docking_station_api/is_docking_station_api.dart'
     show
@@ -35,6 +34,8 @@ import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
+    show LoopUser, OneUser, Suit;
 import 'package:is_shapes/is_shapes.dart'
     show
         ActorId,
@@ -68,14 +69,15 @@ void main() {
     );
   }
 
-  Entry assigned(TrajectoryId trajectory, MissionId mission, int n) => entry(
+  // loop-[n] and suit-[n], or root as both when [n] is null.
+  Entry assigned(TrajectoryId trajectory, MissionId mission, int? n) => entry(
     UsersAssignedToTrajectory.kind,
     null,
     UsersAssignedToTrajectory(
       trajectory: trajectory,
       mission: mission,
-      loopUser: LoopUser.parse('loop-$n')!,
-      suit: Suit.parse('suit-$n')!,
+      loopUser: n == null ? OneUser.root : LoopUser.parse('loop-$n')!,
+      suit: n == null ? OneUser.root : Suit.parse('suit-$n')!,
     ).encode(),
     on: trajectory,
   );
@@ -250,7 +252,9 @@ void main() {
     List<(Duration, void Function())> scheduled,
     Future<void> run,
   })
-  launch({required int users, required String loopLimits}) {
+  // Pools of [users] loop users and suits, or root alone when [users] is
+  // null.
+  launch({required int? users, required String loopLimits}) {
     final logbook = StreamController<Subscribed>();
     final sent = <Entry>[];
     final said = <String>[];
@@ -269,12 +273,13 @@ void main() {
         logbook.add(e);
         return e.id;
       },
-      pools: Pools(
-        loopUsers: [
-          for (var n = 1; n <= users; n++) LoopUser.parse('loop-$n')!,
-        ],
-        suits: [for (var n = 1; n <= users; n++) Suit.parse('suit-$n')!],
-      ),
+      usersToHandOut: switch (users) {
+        final size? => UserPools(
+          size: size,
+          wipeSuit: (suit) async => machine.calls.add('wipe $suit'),
+        ),
+        null => OneUserBox(),
+      },
       router: router,
       deliver: (trajectory, entry) => delivered.add((trajectory, entry)),
       loopLimits: LoopLimitPerModelSignIn.parse(loopLimits)!,
@@ -781,6 +786,68 @@ void main() {
     await l.run;
   });
 
+  test('a one-user box hands root to one trajectory at a time, as loop user '
+      'and suit, and never wipes it', () async {
+    final l = launch(users: null, loopLimits: 'team:4');
+    final [p1, p2] = [admitted(1), admitted(2)];
+    l.logbook
+      ..add(rulesVersion())
+      ..add(const CaughtUp(null))
+      ..add(p1)
+      ..add(p2);
+    await pumpEventQueue();
+    expect(kindsOf(l.sent), [
+      'users-assigned-to-trajectory',
+      'waiting-to-start',
+    ]);
+    final first = UsersAssignedToTrajectory.decode(l.sent.first.body)!;
+    expect((first.loopUser, first.suit), (OneUser.root, OneUser.root));
+
+    l.logbook.add(closed(p1, 1));
+    await pumpEventQueue();
+    expect(l.machine.calls, [
+      'stop root',
+      'close root',
+      'open root noNetworkOfTheirOwn',
+      'start root',
+      'stop root',
+      'close root',
+      'open root noNetworkOfTheirOwn',
+      'start root',
+    ]);
+    expect(
+      UsersAssignedToTrajectory.decode(l.sent.last.body)!.trajectory,
+      trajectoryOf(p2),
+    );
+
+    await l.logbook.close();
+    await l.run;
+  });
+
+  for (final (box, users, n) in [
+    ('a pooled box', 1, null),
+    ('a one-user box', null, 1),
+  ]) {
+    test('on $box, an assignment of users it does not hand out stops it, '
+        'naming the entry', () async {
+      final l = launch(users: users, loopLimits: 'team:4');
+      final p1 = admitted(1);
+      final foreign = assigned(trajectoryOf(p1), missionOf(p1), n);
+      final stopped = expectLater(
+        l.run,
+        throwsA(
+          isA<EntryUnreadable>().having((e) => e.entry, 'entry', foreign.id),
+        ),
+      );
+      l.logbook
+        ..add(rulesVersion())
+        ..add(p1)
+        ..add(foreign);
+      await stopped;
+      expect(l.machine.calls, isEmpty);
+    });
+  }
+
   test('an admission whose makeup this version cannot read stops it, naming '
       'the entry', () async {
     final l = launch(users: 1, loopLimits: 'team:4');
@@ -896,9 +963,6 @@ final class _Machine implements StartsAndStopsTrajectoryProcesses {
 
   /// How many loop starts to refuse before one is done.
   var refusedStarts = 0;
-
-  @override
-  Future<void> wipeSuit(Suit suit) async => calls.add('wipe $suit');
 
   @override
   Future<void> openSuitPrograms(Suit suit, ProgramsNetwork network) async =>

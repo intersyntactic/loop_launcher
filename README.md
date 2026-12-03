@@ -47,6 +47,22 @@ the journey's loops are stopped, its programs closed, its users freed, and
 its paths dropped, so no later start brings them up again. A freed suit is
 wiped before it is handed out again.
 
+## A box with pools, or root alone
+
+Set exactly one of these, or loop_launcher refuses to start:
+
+- `POOL_SIZE=<n>`: the box has `loop-1` to `loop-<n>` and `suit-1` to
+  `suit-<n>`, and each trajectory gets one of each. A suit is wiped (its
+  processes killed, its home emptied) before it is handed out.
+- `ONE_USER=root`: one person's own box, where root runs everything. Root is
+  both the loop user and the suit, so one trajectory runs at a time, as
+  `agent-loop@root`. Root holds the box's sign-ins, so it is never wiped:
+  in this mode loop_launcher has no way to wipe a suit at all.
+
+An `assigned` entry naming users the box does not hand out (root on a box
+with pools, `loop-<n>` on a root-alone box) stops loop_launcher, naming the
+entry.
+
 ## Waiting to start
 
 A path waits, with no users, when no loop user or suit is free, or when
