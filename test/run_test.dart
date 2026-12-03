@@ -924,6 +924,22 @@ void main() {
     });
   }
 
+  test('an assignment naming a mission other than its trajectory\'s stops '
+      'it, naming the entry', () async {
+    final l = launch(users: 1, loopLimits: 'team:4');
+    final [p1, p2] = [admitted(1), admitted(2)];
+    final wrong = assigned(trajectoryOf(p1), missionOf(p2), 1);
+    final stopped = expectLater(
+      l.run,
+      throwsA(isA<EntryUnreadable>().having((e) => e.entry, 'entry', wrong.id)),
+    );
+    l.logbook
+      ..add(rulesVersion())
+      ..add(p1)
+      ..add(wrong);
+    await stopped;
+  });
+
   test('an assignment recorded after its trajectory closed holds nothing, '
       'so root goes to the next trajectory', () async {
     final l = launch(users: null, loopLimits: 'team:4');

@@ -294,7 +294,15 @@ Future<void> runLoopLauncher({
             (throw EntryUnreadable(id, 'not users assigned to a trajectory'));
         // An assignment recorded after its trajectory closed holds nothing:
         // the close already freed whatever the trajectory held.
-        if (!started.containsKey(users.trajectory)) break;
+        final start = started[users.trajectory];
+        if (start == null) break;
+        if (users.mission != start.mission) {
+          throw EntryUnreadable(
+            id,
+            'assigns ${users.trajectory.hex} to mission ${users.mission.hex}, '
+            'but it started in ${start.mission.hex}',
+          );
+        }
         if (!usersToHandOut.take(users, id)) {
           throw EntryUnreadable(
             id,
