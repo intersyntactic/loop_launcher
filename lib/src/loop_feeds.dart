@@ -53,6 +53,10 @@ final class LoopFeeds {
     }
   }
 
+  /// Far past any `subscribe <kinds> from start`; a loop sending more without
+  /// a newline is refused rather than buffered.
+  static const _longestRequest = 4096;
+
   void _serve(LoopUser user, Socket socket) {
     final line = BytesBuilder();
     var answered = false;
@@ -60,11 +64,13 @@ final class LoopFeeds {
       (bytes) {
         if (answered) return;
         final newline = bytes.indexOf(0x0a);
-        if (newline < 0) {
-          line.add(bytes);
-          return;
+        final request = newline < 0 ? bytes : bytes.sublist(0, newline);
+        if (line.length + request.length > _longestRequest) {
+          answered = true;
+          return _refuse(socket, 'request too long');
         }
-        line.add(bytes.sublist(0, newline));
+        line.add(request);
+        if (newline < 0) return;
         answered = true;
         _answer(
           user,

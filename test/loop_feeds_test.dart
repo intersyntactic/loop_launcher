@@ -148,4 +148,18 @@ void main() {
     socket.add(ascii.encode('tip ${'a' * 64}\n'));
     expect(await utf8.decoder.bind(socket).join(), 'refused only subscribe\n');
   });
+
+  test('a request that grows past 4096 bytes with no newline is refused, '
+      'not buffered', () async {
+    final socket = await Socket.connect(
+      InternetAddress(feeds.pathOf(loop1), type: InternetAddressType.unix),
+      0,
+    );
+    final answer = utf8.decoder.bind(socket).join();
+    for (var i = 0; i < 5; i++) {
+      socket.add(ascii.encode('x' * 1000));
+      await socket.flush();
+    }
+    expect(await answer, 'refused request too long\n');
+  });
 }
