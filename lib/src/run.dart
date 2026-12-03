@@ -7,6 +7,7 @@ import 'package:is_airlock_api/is_airlock_api.dart'
     show JsonObject, WaitingToStart;
 import 'package:is_docking_station_api/trajectory_followers.dart'
     show
+        CallSettingsChosenRead,
         EventGoesOnTrajectory,
         EventJoinsMission,
         EventNotAdmittedRead,
@@ -251,10 +252,13 @@ Future<void> runLoopLauncher({
       case Entry(:final id, recorded: final bytes):
         switch (readForTrajectoryFollowers(
           bytes,
+          logbookId: id,
           trajectoryMakeup: TrajectoryMakeup.fromJson,
           rulesTable: RulesTable.fromJson,
         )) {
-          case NotADecision():
+          // A settings choice is the airlock's to judge; it is routed as any
+          // entry that is no decision.
+          case NotADecision() || CallSettingsChosenRead():
             if (router.route(item) case final trajectory? when caughtUp) {
               deliver(trajectory, item);
             }

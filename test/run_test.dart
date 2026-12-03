@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser, Suit;
 import 'package:is_docking_station_api/is_docking_station_api.dart'
     show
+        CallSettingsChosen,
+        ChosenInDialog,
         DockingStationEntryKind,
         MissionEnded,
         NoTranslatorForSource,
@@ -29,12 +31,13 @@ import 'package:is_flight_rules/is_flight_rules.dart'
 import 'package:is_logbook_client/is_logbook_client.dart'
     show CaughtUp, Entry, Kind, ObjectId, Subscribed;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelAndSignIn, ModelName, ModelSignInName;
+    show Effort, ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
 import 'package:is_shapes/is_shapes.dart'
     show
         ActorId,
         DecidedBy,
+        EntryId,
         MissionId,
         PersonAccounts,
         PersonName,
@@ -198,6 +201,11 @@ void main() {
     return entry(kind, null, body);
   }
 
+  TrajectoryId trajectoryOf(Entry admitted) =>
+      TrajectoryId.startedBy(EntryId.parse(admitted.id.hex)!);
+  MissionId missionOf(Entry admitted) =>
+      MissionId.startedBy(EntryId.parse(admitted.id.hex)!);
+
   // A person's close of [admitted]'s trajectory.
   Entry closed(Entry admitted, int n) => entry(
     DockingStationEntryKind.trajectoryClosed,
@@ -210,16 +218,12 @@ void main() {
         '"addressInExternalSystem":"teams:19:x;messageid=$n",'
         '"containingAddress":"teams:19:x","key":"invoke:$n",'
         '"from":"teams:t/p","message":"19:x;messageid=$n|1",'
-        '"trajectory":"${TrajectoryId.of(admitted.recorded).hex}"},'
-        '"trajectory":"${TrajectoryId.of(admitted.recorded).hex}",'
-        '"mission":"${MissionId.of(admitted.recorded).hex}"}',
+        '"trajectory":"${trajectoryOf(admitted).hex}"},'
+        '"trajectory":"${trajectoryOf(admitted).hex}",'
+        '"mission":"${missionOf(admitted).hex}"}',
       ),
     ),
   );
-
-  TrajectoryId trajectoryOf(Entry admitted) =>
-      TrajectoryId.of(admitted.recorded);
-  MissionId missionOf(Entry admitted) => MissionId.of(admitted.recorded);
 
   // An operator's close of [admitted]'s trajectory, which names no event.
   Entry closedByOperator(Entry admitted) {
@@ -363,6 +367,47 @@ void main() {
       [for (final (_, e) in l.delivered) e.kind.name],
       ['users-assigned-to-trajectory', 'event-admitted-to-mission'],
     );
+    expect(l.router.history(trajectory), [start, l.sent.single, followUp]);
+
+    await l.logbook.close();
+    await l.run;
+  });
+
+  test('a settings choice, the airlock\'s to judge, goes to no loop and '
+      'stops nothing', () async {
+    final l = launch(users: 1, loopLimits: 'team:4');
+    final start = admitted(1);
+    final choice = entry(
+      DockingStationEntryKind.callSettingsChosen,
+      null,
+      Uint8List.fromList(
+        utf8.encode(
+          jsonEncode(
+            CallSettingsChosen(
+              event: ObjectId.parse('c5' * 32)!,
+              chooser: ActorId.parse('teams:t/p')!,
+              settings: ModelAndSignIn(
+                signIn: ModelSignInName.parse('team')!,
+                model: ModelName.parse('m')!,
+              ),
+              effort: Effort.medium,
+              how: const ChosenInDialog(),
+            ).toJson(),
+          ),
+        ),
+      ),
+    );
+    l.logbook
+      ..add(rulesVersion())
+      ..add(start)
+      ..add(const CaughtUp(null))
+      ..add(choice);
+    await pumpEventQueue();
+    final trajectory = trajectoryOf(start);
+    final followUp = saidOn(2, trajectory);
+    l.logbook.add(followUp);
+    await pumpEventQueue();
+    expect(l.delivered.last, (trajectory, followUp));
     expect(l.router.history(trajectory), [start, l.sent.single, followUp]);
 
     await l.logbook.close();
