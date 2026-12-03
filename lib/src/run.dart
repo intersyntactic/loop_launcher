@@ -26,6 +26,8 @@ import 'package:is_logbook_client/is_logbook_client.dart'
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
+    show LoopUser, Suit;
 import 'package:is_shapes/is_shapes.dart' show MissionId, TrajectoryId;
 
 import 'loop_limit_per_model_sign_in.dart';
@@ -193,8 +195,62 @@ Future<void> runLoopLauncher({
     }
   }
 
+  /// Stops each of [loopUsers]' loops and closes each of [suits]' programs,
+  /// recording which did not, so none is handed out while still running.
+  Future<void> stopEach(
+    Iterable<LoopUser> loopUsers,
+    Iterable<Suit> suits,
+  ) async {
+    for (final user in loopUsers) {
+      try {
+        await machine.stopTrajectoryLoop(user);
+        usersToHandOut.stopped(loopUser: user, done: true);
+      } on LaunchFailed catch (e) {
+        say('$user: did not stop: ${e.why}');
+        usersToHandOut.stopped(loopUser: user, done: false);
+      }
+    }
+    for (final suit in suits) {
+      try {
+        await machine.closeSuitPrograms(suit);
+        usersToHandOut.stopped(suit: suit, done: true);
+      } on LaunchFailed catch (e) {
+        say('$suit: programs did not close: ${e.why}');
+        usersToHandOut.stopped(suit: suit, done: false);
+      }
+    }
+  }
+
+  var stopTries = 0;
+  var stopPending = false;
+
+  // Stops again whatever did not stop, after a wait that doubles from 2s to a
+  // minute, then brings up whoever waits.
+  void retryStops() {
+    final (:loopUsers, :suits) = usersToHandOut.notYetStopped;
+    if (loopUsers.isEmpty && suits.isEmpty) {
+      stopTries = 0;
+      return;
+    }
+    if (stopPending) return;
+    stopPending = true;
+    final after = Duration(seconds: min(1 << min(++stopTries, 6), 60));
+    say('stopping again in ${after.inSeconds}s');
+    schedule(after, () {
+      if (lane.isClosed) return;
+      lane.add(() async {
+        stopPending = false;
+        final (:loopUsers, :suits) = usersToHandOut.notYetStopped;
+        await stopEach(loopUsers, suits);
+        retryStops();
+        await bringUpWaiting();
+      });
+    });
+  }
+
   /// Stops and frees every trajectory [ending] picks, forgets it, and once
-  /// caught up ([stop]) brings up whoever waits, oldest first.
+  /// caught up ([stop]) brings up whoever waits, oldest first. Users whose
+  /// loop or programs did not stop are not handed out until they have.
   Future<void> release(
     bool Function(TrajectoryId trajectory, MissionId mission) ending, {
     required bool stop,
@@ -204,18 +260,10 @@ Future<void> runLoopLauncher({
         if (ending(users.trajectory, users.mission)) users,
     ];
     if (stop) {
-      for (final users in freed) {
-        try {
-          await machine.stopTrajectoryLoop(users.loopUser);
-        } on LaunchFailed catch (e) {
-          say('${users.loopUser}: did not stop: ${e.why}');
-        }
-        try {
-          await machine.closeSuitPrograms(users.suit);
-        } on LaunchFailed catch (e) {
-          say('${users.suit}: programs did not close: ${e.why}');
-        }
-      }
+      await stopEach(
+        [for (final users in freed) users.loopUser],
+        [for (final users in freed) users.suit],
+      );
     }
     for (final users in freed) {
       router.ended(users.trajectory);
@@ -230,7 +278,10 @@ Future<void> runLoopLauncher({
       waiting.remove(trajectory);
       started.remove(trajectory);
     }
-    if (stop) await bringUpWaiting();
+    if (stop) {
+      retryStops();
+      await bringUpWaiting();
+    }
   }
 
   var caughtUp = false;
@@ -335,20 +386,8 @@ Future<void> runLoopLauncher({
         // A trajectory closed while loop_launcher was down was freed in the
         // replay without its loop stopped, so nothing unheld may run on.
         final (:loopUsers, :suits) = usersToHandOut.unheld;
-        for (final user in loopUsers) {
-          try {
-            await machine.stopTrajectoryLoop(user);
-          } on LaunchFailed catch (e) {
-            say('$user: did not stop: ${e.why}');
-          }
-        }
-        for (final suit in suits) {
-          try {
-            await machine.closeSuitPrograms(suit);
-          } on LaunchFailed catch (e) {
-            say('$suit: programs did not close: ${e.why}');
-          }
-        }
+        await stopEach(loopUsers, suits);
+        retryStops();
         for (final MapEntry(key: trajectory, value: start)
             in started.entries.toList()) {
           if (!await bringUp(trajectory, start)) retry(trajectory);

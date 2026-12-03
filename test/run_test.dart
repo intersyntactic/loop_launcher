@@ -880,6 +880,50 @@ void main() {
     });
   }
 
+  for (final (box, users, loop, suit) in [
+    ('a pooled box', 1, 'loop-1', 'suit-1'),
+    ('a one-user box', null, 'root', 'root'),
+  ]) {
+    test('on $box, a loop that did not stop is not handed to the next '
+        'trajectory until a later stop succeeds', () async {
+      final l = launch(users: users, loopLimits: 'team:4');
+      final [p1, p2] = [admitted(1), admitted(2)];
+      l.logbook
+        ..add(rulesVersion())
+        ..add(const CaughtUp(null))
+        ..add(p1)
+        ..add(p2);
+      await pumpEventQueue();
+      l.machine.calls.clear();
+      l.machine.refusedStops = 1;
+
+      l.logbook.add(closed(p1, 1));
+      await pumpEventQueue();
+      expect(l.machine.calls, ['stop $loop', 'close $suit']);
+      expect(kindsOf(l.sent), [
+        'users-assigned-to-trajectory',
+        'waiting-to-start',
+      ], reason: 'the next trajectory waits while the old loop runs');
+
+      l.machine.calls.clear();
+      l.scheduled.last.$2();
+      await pumpEventQueue();
+      expect(l.machine.calls, [
+        'stop $loop',
+        if (users != null) 'wipe $suit',
+        'open $suit noNetworkOfTheirOwn',
+        'start $loop',
+      ]);
+      expect(
+        UsersAssignedToTrajectory.decode(l.sent.last.body)!.trajectory,
+        trajectoryOf(p2),
+      );
+
+      await l.logbook.close();
+      await l.run;
+    });
+  }
+
   test('an assignment recorded after its trajectory closed holds nothing, '
       'so root goes to the next trajectory', () async {
     final l = launch(users: null, loopLimits: 'team:4');
@@ -1033,7 +1077,15 @@ final class _Machine implements StartsAndStopsTrajectoryProcesses {
     }
   }
 
+  /// How many loop stops to refuse before one is done.
+  var refusedStops = 0;
+
   @override
-  Future<void> stopTrajectoryLoop(LoopUser user) async =>
-      calls.add('stop $user');
+  Future<void> stopTrajectoryLoop(LoopUser user) async {
+    calls.add('stop $user');
+    if (refusedStops > 0) {
+      refusedStops--;
+      throw const LaunchFailed('stop timed out');
+    }
+  }
 }

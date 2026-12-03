@@ -34,6 +34,23 @@ sealed class UsersToHandOut {
   };
 
   final _held = <TrajectoryId, (UsersAssignedToTrajectory, ObjectId)>{};
+  final _loopsRunning = <LoopUser>{};
+  final _suitsRunning = <Suit>{};
+
+  /// Loop users whose loop, and suits whose programs, did not stop when
+  /// asked. Neither is handed out until it has.
+  ({Set<LoopUser> loopUsers, Set<Suit> suits}) get notYetStopped =>
+      (loopUsers: {..._loopsRunning}, suits: {..._suitsRunning});
+
+  /// Records whether [loopUser]'s loop, and [suit]'s programs, stopped.
+  void stopped({LoopUser? loopUser, Suit? suit, required bool done}) {
+    if (loopUser != null) {
+      done ? _loopsRunning.remove(loopUser) : _loopsRunning.add(loopUser);
+    }
+    if (suit != null) {
+      done ? _suitsRunning.remove(suit) : _suitsRunning.add(suit);
+    }
+  }
 
   /// Every loop user this box can hand out, held or not.
   List<LoopUser> get loopUsers;
@@ -114,7 +131,12 @@ final class UserPools extends UsersToHandOut {
     TrajectoryId trajectory,
     MissionId mission,
   ) async {
-    final (loop, suit) = (_freeLoops.firstOrNull, _freeSuits.firstOrNull);
+    final loop = _freeLoops
+        .where((l) => !_loopsRunning.contains(l))
+        .firstOrNull;
+    final suit = _freeSuits
+        .where((s) => !_suitsRunning.contains(s))
+        .firstOrNull;
     if (loop == null || suit == null) return null;
     await _wipeSuit(suit);
     return UsersAssignedToTrajectory(
@@ -161,10 +183,8 @@ final class OneUserBox extends UsersToHandOut {
   @override
   List<LoopUser> get loopUsers => const [OneUser.root];
 
-  bool get _free => _held.isEmpty;
-
   @override
-  ({List<LoopUser> loopUsers, List<Suit> suits}) get unheld => _free
+  ({List<LoopUser> loopUsers, List<Suit> suits}) get unheld => _held.isEmpty
       ? (loopUsers: const [OneUser.root], suits: const [OneUser.root])
       : (loopUsers: const [], suits: const []);
 
@@ -172,7 +192,10 @@ final class OneUserBox extends UsersToHandOut {
   Future<UsersAssignedToTrajectory?> ready(
     TrajectoryId trajectory,
     MissionId mission,
-  ) async => _free
+  ) async =>
+      _held.isEmpty &&
+          !_loopsRunning.contains(OneUser.root) &&
+          !_suitsRunning.contains(OneUser.root)
       ? UsersAssignedToTrajectory(
           trajectory: trajectory,
           mission: mission,
@@ -186,7 +209,7 @@ final class OneUserBox extends UsersToHandOut {
     if (_holdsAlready(users)) return true;
     if (users.loopUser != OneUser.root ||
         users.suit != OneUser.root ||
-        !_free) {
+        _held.isNotEmpty) {
       return false;
     }
     _held[users.trajectory] = (users, root);
