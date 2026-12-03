@@ -22,12 +22,6 @@ dependencies:
   is_pool_user_vocabulary: ^0.2.0
   is_shapes: ^0.7.0
 
-dependency_overrides:
-  is_pool_user_vocabulary:
-    git:
-      url: https://github.com/intersyntactic/pool_user_vocabulary
-      ref: fd5ba399b22c3b3aa386f243209e456faa7fb43b
-
 dev_dependencies:
   is_conversation_vocabulary: ^0.3.3
   lints: ^6.1.0

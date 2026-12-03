@@ -244,11 +244,10 @@ packages:
   is_pool_user_vocabulary:
     dependency: "direct main"
     description:
-      path: "."
-      ref: fd5ba399b22c3b3aa386f243209e456faa7fb43b
-      resolved-ref: fd5ba399b22c3b3aa386f243209e456faa7fb43b
-      url: "https://github.com/intersyntactic/pool_user_vocabulary"
-    source: git
+      name: is_pool_user_vocabulary
+      sha256: "33b3e4ccb5c489ffa2e9d3f27cebe459cb099ccede51fbada4be543128d6f9dc"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.2.0"
   is_program_request_vocabulary:
     dependency: transitive
