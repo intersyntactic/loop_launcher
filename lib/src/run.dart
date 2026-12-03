@@ -26,13 +26,15 @@ import 'package:is_logbook_client/is_logbook_client.dart'
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
+    show LoopUser, Suit;
 import 'package:is_shapes/is_shapes.dart' show MissionId, TrajectoryId;
 
 import 'loop_limit_per_model_sign_in.dart';
-import 'pools.dart';
 import 'starts_and_stops_trajectory_processes.dart';
 import 'trajectory_router.dart';
 import 'users_assigned_to_trajectory.dart';
+import 'users_to_hand_out.dart';
 
 final waitingToStartKind = Kind.parse(WaitingToStart.kind)!;
 
@@ -48,8 +50,8 @@ typedef _Started = ({
 /// Runs until [subscribe]'s stream ends. Reads every entry from the
 /// logbook's start; once caught up, brings up each live trajectory in the
 /// logbook's order, then each new one. Bringing one up hands it a loop user
-/// and a wiped suit, records that with [send], opens the suit's programs and
-/// starts its loop, skipping whatever is already done.
+/// and a suit from [usersToHandOut], records that with [send], opens the
+/// suit's programs and starts its loop, skipping whatever is already done.
 ///
 /// A trajectory waits, recorded once as `waiting-to-start`, when no users are
 /// free, or when the newest rules version could let its calls go as a
@@ -75,7 +77,7 @@ Future<void> runLoopLauncher({
     Uint8List body,
   )
   send,
-  required Pools pools,
+  required UsersToHandOut usersToHandOut,
   required TrajectoryRouter router,
   required void Function(TrajectoryId trajectory, Entry entry) deliver,
   required LoopLimitPerModelSignIn loopLimits,
@@ -91,7 +93,7 @@ Future<void> runLoopLauncher({
 
   int holdingUsers(ModelSignInName signIn) => started.entries
       .where((s) => s.value.signIns.contains(signIn))
-      .where((s) => pools.of(s.key) != null)
+      .where((s) => usersToHandOut.of(s.key) != null)
       .length;
 
   Future<void> wait(TrajectoryId trajectory, String why) async {
@@ -106,7 +108,7 @@ Future<void> runLoopLauncher({
 
   /// False when the machine refused a step, so trying again may help.
   Future<bool> bringUp(TrajectoryId trajectory, _Started start) async {
-    var held = pools.of(trajectory);
+    var held = usersToHandOut.of(trajectory);
     if (held == null) {
       for (final signIn in start.signIns) {
         switch (loopLimits.of(signIn)) {
@@ -118,23 +120,32 @@ Future<void> runLoopLauncher({
             return true;
         }
       }
-      final users = pools.freeUsers(trajectory, start.mission);
-      if (users == null) {
-        await wait(trajectory, 'no loop user or suit free');
-        return true;
-      }
+      final UsersAssignedToTrajectory? users;
       try {
-        await machine.wipeSuit(users.suit);
+        users = await usersToHandOut.ready(trajectory, start.mission);
       } on LaunchFailed catch (e) {
-        say('${users.suit}: not handed out: ${e.why}');
+        say('${trajectory.hex}: no users made ready: ${e.why}');
         return false;
+      }
+      if (users == null) {
+        final (:loopUsers, :suits) = usersToHandOut.notYetStopped;
+        await wait(
+          trajectory,
+          loopUsers.isEmpty && suits.isEmpty
+              ? 'no loop user or suit free'
+              : 'no loop user or suit free; not yet stopped: '
+                    '${[...loopUsers, ...suits].join(', ')}',
+        );
+        return true;
       }
       final root = await send(
         UsersAssignedToTrajectory.kind,
         null,
         users.encode(),
       );
-      pools.take(users, root);
+      if (!usersToHandOut.take(users, root)) {
+        throw StateError('${users.loopUser}: not taken after ready');
+      }
       held = (users, root);
     }
     final (users, _) = held;
@@ -184,39 +195,86 @@ Future<void> runLoopLauncher({
   Future<void> bringUpWaiting() async {
     for (final MapEntry(key: trajectory, value: start)
         in started.entries.toList()) {
-      if (pools.of(trajectory) == null && !await bringUp(trajectory, start)) {
+      if (usersToHandOut.of(trajectory) == null &&
+          !await bringUp(trajectory, start)) {
         retry(trajectory);
       }
     }
   }
 
+  /// Stops each of [loopUsers]' loops and closes each of [suits]' programs,
+  /// recording which did not, so none is handed out while still running.
+  Future<void> stopEach(
+    Iterable<LoopUser> loopUsers,
+    Iterable<Suit> suits,
+  ) async {
+    for (final user in loopUsers) {
+      try {
+        await machine.stopTrajectoryLoop(user);
+        usersToHandOut.stopped(loopUser: user, done: true);
+      } on LaunchFailed catch (e) {
+        say('$user: did not stop: ${e.why}');
+        usersToHandOut.stopped(loopUser: user, done: false);
+      }
+    }
+    for (final suit in suits) {
+      try {
+        await machine.closeSuitPrograms(suit);
+        usersToHandOut.stopped(suit: suit, done: true);
+      } on LaunchFailed catch (e) {
+        say('$suit: programs did not close: ${e.why}');
+        usersToHandOut.stopped(suit: suit, done: false);
+      }
+    }
+  }
+
+  var stopTries = 0;
+  var stopPending = false;
+
+  // Stops again whatever did not stop, after a wait that doubles from 2s to a
+  // minute, then brings up whoever waits.
+  void retryStops() {
+    final (:loopUsers, :suits) = usersToHandOut.notYetStopped;
+    if (loopUsers.isEmpty && suits.isEmpty) {
+      stopTries = 0;
+      return;
+    }
+    if (stopPending) return;
+    stopPending = true;
+    final after = Duration(seconds: min(1 << min(++stopTries, 6), 60));
+    say('stopping again in ${after.inSeconds}s');
+    schedule(after, () {
+      if (lane.isClosed) return;
+      lane.add(() async {
+        stopPending = false;
+        final (:loopUsers, :suits) = usersToHandOut.notYetStopped;
+        await stopEach(loopUsers, suits);
+        retryStops();
+        await bringUpWaiting();
+      });
+    });
+  }
+
   /// Stops and frees every trajectory [ending] picks, forgets it, and once
-  /// caught up ([stop]) brings up whoever waits, oldest first.
+  /// caught up ([stop]) brings up whoever waits, oldest first. Users whose
+  /// loop or programs did not stop are not handed out until they have.
   Future<void> release(
     bool Function(TrajectoryId trajectory, MissionId mission) ending, {
     required bool stop,
   }) async {
     final freed = [
-      for (final (users, _) in pools.live)
+      for (final (users, _) in usersToHandOut.live)
         if (ending(users.trajectory, users.mission)) users,
     ];
     if (stop) {
-      for (final users in freed) {
-        try {
-          await machine.stopTrajectoryLoop(users.loopUser);
-        } on LaunchFailed catch (e) {
-          say('${users.loopUser}: did not stop: ${e.why}');
-        }
-        try {
-          await machine.closeSuitPrograms(users.suit);
-        } on LaunchFailed catch (e) {
-          say('${users.suit}: programs did not close: ${e.why}');
-        }
-      }
+      await stopEach(
+        [for (final users in freed) users.loopUser],
+        [for (final users in freed) users.suit],
+      );
     }
     for (final users in freed) {
       router.ended(users.trajectory);
-      pools.free(users.trajectory);
+      usersToHandOut.free(users.trajectory);
     }
     final gone = [
       for (final MapEntry(key: trajectory, value: start) in started.entries)
@@ -227,7 +285,10 @@ Future<void> runLoopLauncher({
       waiting.remove(trajectory);
       started.remove(trajectory);
     }
-    if (stop) await bringUpWaiting();
+    if (stop) {
+      retryStops();
+      await bringUpWaiting();
+    }
   }
 
   var caughtUp = false;
@@ -238,7 +299,24 @@ Future<void> runLoopLauncher({
         final users =
             UsersAssignedToTrajectory.decode(body) ??
             (throw EntryUnreadable(id, 'not users assigned to a trajectory'));
-        pools.take(users, id);
+        // An assignment recorded after its trajectory closed holds nothing:
+        // the close already freed whatever the trajectory held.
+        final start = started[users.trajectory];
+        if (start == null) break;
+        if (users.mission != start.mission) {
+          throw EntryUnreadable(
+            id,
+            'assigns ${users.trajectory.hex} to mission ${users.mission.hex}, '
+            'but it started in ${start.mission.hex}',
+          );
+        }
+        if (!usersToHandOut.take(users, id)) {
+          throw EntryUnreadable(
+            id,
+            'assigns ${users.loopUser} and ${users.suit}, which this box '
+            'does not hand out or has already handed out',
+          );
+        }
         router.rooted(users.trajectory, item);
         if (caughtUp) deliver(users.trajectory, item);
       case Entry(:final kind, :final id, :final body)
@@ -322,21 +400,9 @@ Future<void> runLoopLauncher({
         caughtUp = true;
         // A trajectory closed while loop_launcher was down was freed in the
         // replay without its loop stopped, so nothing unheld may run on.
-        final (:loopUsers, :suits) = pools.unheld;
-        for (final user in loopUsers) {
-          try {
-            await machine.stopTrajectoryLoop(user);
-          } on LaunchFailed catch (e) {
-            say('$user: did not stop: ${e.why}');
-          }
-        }
-        for (final suit in suits) {
-          try {
-            await machine.closeSuitPrograms(suit);
-          } on LaunchFailed catch (e) {
-            say('$suit: programs did not close: ${e.why}');
-          }
-        }
+        final (:loopUsers, :suits) = usersToHandOut.unheld;
+        await stopEach(loopUsers, suits);
+        retryStops();
         for (final MapEntry(key: trajectory, value: start)
             in started.entries.toList()) {
           if (!await bringUp(trajectory, start)) retry(trajectory);

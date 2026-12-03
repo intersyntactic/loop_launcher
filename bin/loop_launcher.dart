@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
-    show LoopUser, Suit, outcomeOfProposedActionKind;
+    show outcomeOfProposedActionKind;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
@@ -25,26 +25,28 @@ Never _stop(int code, String why) {
 /// Printed once every loop's feed is bound.
 const startupLine = 'loop_launcher: feeds bound, following the logbook';
 
-String _setting(String name) {
-  final value = Platform.environment[name];
-  if (value == null || value.isEmpty) {
-    stderr.writeln('loop_launcher: $name is not set');
-    exit(badConfig);
-  }
-  return value;
-}
+String? _optional(String name) => switch (Platform.environment[name]) {
+  final value? when value.isNotEmpty => value,
+  _ => null,
+};
 
-int _count(String name) =>
-    int.tryParse(_setting(name)) ??
-    (() {
-      stderr.writeln('loop_launcher: $name is not a whole number');
-      exit(badConfig);
-    })();
+String _setting(String name) =>
+    _optional(name) ?? _stop(badConfig, '$name is not set');
 
 Future<void> main() async {
   final readSocket = _setting('LOGBOOK_READ_SOCKET');
   final writeSocket = _setting('LOGBOOK_WRITE_SOCKET');
-  final poolSize = _count('POOL_SIZE');
+  final machine = SystemdUnits();
+  final UsersToHandOut usersToHandOut;
+  try {
+    usersToHandOut = UsersToHandOut.fromSettings(
+      poolSize: _optional('POOL_SIZE'),
+      oneUser: _optional('ONE_USER'),
+      wipeSuit: machine.wipeSuit,
+    );
+  } on FormatException catch (e) {
+    _stop(badConfig, e.message);
+  }
   final loopLimits =
       LoopLimitPerModelSignIn.parse(_setting('LOOP_LIMIT_PER_MODEL_SIGN_IN')) ??
       (() {
@@ -59,13 +61,6 @@ Future<void> main() async {
 
   final reader = LogbookReader(readSocket);
   final writer = LogbookWriter(writeSocket);
-  final loopUsers = [
-    for (var n = 1; n <= poolSize; n++) LoopUser.parse('loop-$n')!,
-  ];
-  final pools = Pools(
-    loopUsers: loopUsers,
-    suits: [for (var n = 1; n <= poolSize; n++) Suit.parse('suit-$n')!],
-  );
   final router = TrajectoryRouter(
     outcomeKinds: {Kind.parse(outcomeOfProposedActionKind)!},
     proposalOf: proposalAnOutcomeAnswers,
@@ -73,9 +68,9 @@ Future<void> main() async {
   final feeds = LoopFeeds(
     dir: feedDir,
     router: router,
-    trajectoryOf: pools.heldBy,
+    trajectoryOf: usersToHandOut.heldBy,
   );
-  await feeds.bind(loopUsers);
+  await feeds.bind(usersToHandOut.loopUsers);
   stdout.writeln(startupLine);
 
   try {
@@ -96,11 +91,11 @@ Future<void> main() async {
               '$kind unanswered: $why',
             ),
           },
-      pools: pools,
+      usersToHandOut: usersToHandOut,
       router: router,
       deliver: feeds.deliver,
       loopLimits: loopLimits,
-      machine: SystemdUnits(),
+      machine: machine,
       say: (line) => stdout.writeln(line),
     );
   } on EntryUnreadable catch (e) {

@@ -5,13 +5,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser;
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_docking_station_api/is_docking_station_api.dart'
     show DockingStationEntryKind;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
+    show LoopUser;
 import 'package:is_shapes/is_shapes.dart' show TrajectoryId;
 import 'package:test/test.dart';
 
@@ -146,5 +147,19 @@ void main() {
     );
     socket.add(ascii.encode('tip ${'a' * 64}\n'));
     expect(await utf8.decoder.bind(socket).join(), 'refused only subscribe\n');
+  });
+
+  test('a request that grows past 4096 bytes with no newline is refused, '
+      'not buffered', () async {
+    final socket = await Socket.connect(
+      InternetAddress(feeds.pathOf(loop1), type: InternetAddressType.unix),
+      0,
+    );
+    final answer = utf8.decoder.bind(socket).join();
+    for (var i = 0; i < 5; i++) {
+      socket.add(ascii.encode('x' * 1000));
+      await socket.flush();
+    }
+    expect(await answer, 'refused request too long\n');
   });
 }

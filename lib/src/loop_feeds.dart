@@ -2,9 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser;
 import 'package:is_logbook_client/is_logbook_client.dart' show Entry;
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
+    show LoopUser;
 import 'package:is_shapes/is_shapes.dart' show TrajectoryId;
 
 import 'trajectory_router.dart';
@@ -52,6 +53,10 @@ final class LoopFeeds {
     }
   }
 
+  /// Far past any `subscribe <kinds> from start`; a loop sending more without
+  /// a newline is refused rather than buffered.
+  static const _longestRequest = 4096;
+
   void _serve(LoopUser user, Socket socket) {
     final line = BytesBuilder();
     var answered = false;
@@ -59,11 +64,13 @@ final class LoopFeeds {
       (bytes) {
         if (answered) return;
         final newline = bytes.indexOf(0x0a);
-        if (newline < 0) {
-          line.add(bytes);
-          return;
+        final request = newline < 0 ? bytes : bytes.sublist(0, newline);
+        if (line.length + request.length > _longestRequest) {
+          answered = true;
+          return _refuse(socket, 'request too long');
         }
-        line.add(bytes.sublist(0, newline));
+        line.add(request);
+        if (newline < 0) return;
         answered = true;
         _answer(
           user,
@@ -123,6 +130,7 @@ final class LoopFeeds {
     for (final listeners in _listening.values) {
       listeners.removeWhere((l) => l.$2 == socket);
     }
+    _listening.removeWhere((_, listeners) => listeners.isEmpty);
     socket.destroy();
   }
 }
