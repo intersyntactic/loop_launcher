@@ -60,8 +60,9 @@ Set exactly one of these, or loop_launcher refuses to start:
   in this mode loop_launcher has no way to wipe a suit at all.
 
 An `assigned` entry naming users the box does not hand out (root on a box
-with pools, `loop-<n>` on a root-alone box) stops loop_launcher, naming the
-entry.
+with pools, `loop-<n>` past `POOL_SIZE` or on a root-alone box), or users
+another live trajectory holds, stops loop_launcher, naming the entry. An
+`assigned` entry recorded after its trajectory closed holds nothing.
 
 ## Waiting to start
 

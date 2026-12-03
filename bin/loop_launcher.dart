@@ -35,12 +35,10 @@ String? _optional(String name) => switch (Platform.environment[name]) {
 String _setting(String name) =>
     _optional(name) ?? _stop(badConfig, '$name is not set');
 
-int _count(String name) =>
-    int.tryParse(_setting(name)) ??
-    (() {
-      stderr.writeln('loop_launcher: $name is not a whole number');
-      exit(badConfig);
-    })();
+int _atLeastOne(String name) => switch (int.tryParse(_setting(name))) {
+  final n? when n >= 1 => n,
+  _ => _stop(badConfig, '$name is not a whole number of at least 1'),
+};
 
 Future<void> main() async {
   final readSocket = _setting('LOGBOOK_READ_SOCKET');
@@ -51,7 +49,7 @@ Future<void> main() async {
     _optional('ONE_USER'),
   )) {
     (_?, null) => UserPools(
-      size: _count('POOL_SIZE'),
+      size: _atLeastOne('POOL_SIZE'),
       wipeSuit: machine.wipeSuit,
     ),
     (null, final one?) when OneUser.parse(one) != null => OneUserBox(),

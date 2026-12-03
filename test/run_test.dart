@@ -306,20 +306,25 @@ void main() {
   test("once caught up, a trajectory's entries go to its loop, its history "
       "first, and none after its mission ends", () async {
     final l = launch(users: 2, loopLimits: 'team:4');
-    final mission = MissionId.parse('c3' * 32)!;
-    final a = TrajectoryId.parse('a1' * 32)!;
-    final b = TrajectoryId.parse('b2' * 32)!;
+    final [pA, pB] = [admitted(1), admitted(2)];
+    final mission = missionOf(pA);
+    final a = trajectoryOf(pA);
+    final b = trajectoryOf(pB);
     final rootA = assigned(a, mission, 1);
-    final rootB = assigned(b, MissionId.parse('d4' * 32)!, 2);
+    final rootB = assigned(b, missionOf(pB), 2);
     final a1 = said(a, rootA.id, 'a1');
     l.logbook
+      ..add(rulesVersion())
+      ..add(pA)
+      ..add(pB)
       ..add(rootA)
       ..add(rootB)
       ..add(a1)
       ..add(const CaughtUp(null));
     await pumpEventQueue();
     expect(l.delivered, isEmpty, reason: 'before caught up, history only');
-    expect(l.router.history(a), [rootA, a1]);
+    expect(l.router.history(a), [pA, rootA, a1]);
+    l.machine.calls.clear();
 
     final a2 = said(a, a1.id, 'a2');
     final b1 = said(b, rootB.id, 'b1');
@@ -787,7 +792,7 @@ void main() {
   });
 
   test('a one-user box hands root to one trajectory at a time, as loop user '
-      'and suit, and never wipes it', () async {
+      'and suit', () async {
     final l = launch(users: null, loopLimits: 'team:4');
     final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
@@ -825,11 +830,12 @@ void main() {
   });
 
   for (final (box, users, n) in [
-    ('a pooled box', 1, null),
-    ('a one-user box', null, 1),
+    ('a pooled box, root', 1, null),
+    ('a pooled box, a user past its size', 1, 2),
+    ('a one-user box, a pooled user', null, 1),
   ]) {
-    test('on $box, an assignment of users it does not hand out stops it, '
-        'naming the entry', () async {
+    test('on $box: an assignment of users the box does not hand out stops '
+        'it, naming the entry', () async {
       final l = launch(users: users, loopLimits: 'team:4');
       final p1 = admitted(1);
       final foreign = assigned(trajectoryOf(p1), missionOf(p1), n);
@@ -847,6 +853,53 @@ void main() {
       expect(l.machine.calls, isEmpty);
     });
   }
+
+  for (final (box, users, n) in [
+    ('a pooled box', 2, 1),
+    ('a one-user box', null, null),
+  ]) {
+    test('on $box, a second trajectory assigned users another holds stops '
+        'it, naming the entry', () async {
+      final l = launch(users: users, loopLimits: 'team:4');
+      final [p1, p2] = [admitted(1), admitted(2)];
+      final second = assigned(trajectoryOf(p2), missionOf(p2), n);
+      final stopped = expectLater(
+        l.run,
+        throwsA(
+          isA<EntryUnreadable>().having((e) => e.entry, 'entry', second.id),
+        ),
+      );
+      l.logbook
+        ..add(rulesVersion())
+        ..add(p1)
+        ..add(p2)
+        ..add(assigned(trajectoryOf(p1), missionOf(p1), n))
+        ..add(second);
+      await stopped;
+      expect(l.machine.calls, isEmpty);
+    });
+  }
+
+  test('an assignment recorded after its trajectory closed holds nothing, '
+      'so root goes to the next trajectory', () async {
+    final l = launch(users: null, loopLimits: 'team:4');
+    final [p1, p2] = [admitted(1), admitted(2)];
+    l.logbook
+      ..add(rulesVersion())
+      ..add(p1)
+      ..add(closed(p1, 1))
+      ..add(assigned(trajectoryOf(p1), missionOf(p1), null))
+      ..add(p2)
+      ..add(const CaughtUp(null));
+    await pumpEventQueue();
+    expect(
+      UsersAssignedToTrajectory.decode(l.sent.single.body)!.trajectory,
+      trajectoryOf(p2),
+    );
+
+    await l.logbook.close();
+    await l.run;
+  });
 
   test('an admission whose makeup this version cannot read stops it, naming '
       'the entry', () async {

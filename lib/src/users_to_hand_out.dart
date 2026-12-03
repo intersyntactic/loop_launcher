@@ -45,8 +45,18 @@ sealed class UsersToHandOut {
   );
 
   /// Takes [users], recorded at [root]. False, taking nothing, when this box
-  /// does not hand out users like them.
+  /// does not hand them out, when another trajectory holds either, or when
+  /// their trajectory already holds others. Taking the users a trajectory
+  /// already holds is done already: what loop_launcher sends comes back on
+  /// its subscription.
   bool take(UsersAssignedToTrajectory users, ObjectId root);
+
+  bool _holdsAlready(UsersAssignedToTrajectory users) =>
+      switch (_held[users.trajectory]) {
+        (final held, _)? =>
+          held.loopUser == users.loopUser && held.suit == users.suit,
+        null => false,
+      };
 
   /// Frees [trajectory]'s users, if it holds any.
   void free(TrajectoryId trajectory);
@@ -98,10 +108,12 @@ final class UserPools extends UsersToHandOut {
 
   @override
   bool take(UsersAssignedToTrajectory users, ObjectId root) {
-    if ((users.loopUser, users.suit) case (
-      final PooledLoopUser loop,
-      final PooledSuit suit,
-    )) {
+    if (_holdsAlready(users)) return true;
+    if ((users.loopUser, users.suit)
+        case (final PooledLoopUser loop, final PooledSuit suit)
+        when !_held.containsKey(users.trajectory) &&
+            _freeLoops.contains(loop) &&
+            _freeSuits.contains(suit)) {
       _freeLoops.remove(loop);
       _freeSuits.remove(suit);
       _held[users.trajectory] = (users, root);
@@ -150,13 +162,12 @@ final class OneUserBox extends UsersToHandOut {
         )
       : null;
 
-  /// Taking the users root already holds for the same trajectory is done
-  /// already: what loop_launcher sends comes back on its subscription.
   @override
   bool take(UsersAssignedToTrajectory users, ObjectId root) {
+    if (_holdsAlready(users)) return true;
     if (users.loopUser != OneUser.root ||
         users.suit != OneUser.root ||
-        !(_free || _held.containsKey(users.trajectory))) {
+        !_free) {
       return false;
     }
     _held[users.trajectory] = (users, root);
