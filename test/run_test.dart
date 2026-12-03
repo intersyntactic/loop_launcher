@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser, Suit;
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_docking_station_api/is_docking_station_api.dart'
     show
         CallSettingsChosen,
@@ -29,7 +30,8 @@ import 'package:is_flight_rules/is_flight_rules.dart'
         RulesTable,
         TrajectoryMakeup;
 import 'package:is_logbook_client/is_logbook_client.dart'
-    show CaughtUp, Entry, Kind, ObjectId, Subscribed;
+    show CaughtUp, Entry, Subscribed;
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
@@ -37,7 +39,6 @@ import 'package:is_shapes/is_shapes.dart'
     show
         ActorId,
         DecidedBy,
-        EntryId,
         MissionId,
         PersonAccounts,
         PersonName,
@@ -202,9 +203,8 @@ void main() {
   }
 
   TrajectoryId trajectoryOf(Entry admitted) =>
-      TrajectoryId.startedBy(EntryId.parse(admitted.id.hex)!);
-  MissionId missionOf(Entry admitted) =>
-      MissionId.startedBy(EntryId.parse(admitted.id.hex)!);
+      TrajectoryId.startedBy(admitted.entryId);
+  MissionId missionOf(Entry admitted) => MissionId.startedBy(admitted.entryId);
 
   // A person's close of [admitted]'s trajectory.
   Entry closed(Entry admitted, int n) => entry(

@@ -3,8 +3,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:is_logbook_client/is_logbook_client.dart'
-    show Entry, Kind, ObjectId;
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_logbook_client/is_logbook_client.dart' show Entry;
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
 import 'package:is_shapes/is_shapes.dart' show TrajectoryId;
 import 'package:test/test.dart';

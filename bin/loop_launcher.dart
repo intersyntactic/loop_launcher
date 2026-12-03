@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:is_airlock_api/is_airlock_api.dart'
     show LoopUser, Suit, outcomeOfProposedActionKind;
 import 'package:is_logbook_client/is_logbook_client.dart';
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
 
 /// Exit status for a missing or unreadable setting; systemd should not

@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart' show LoopUser;
-import 'package:is_logbook_client/is_logbook_client.dart' show Entry, Kind;
+import 'package:is_logbook_client/is_logbook_client.dart' show Entry;
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_shapes/is_shapes.dart' show TrajectoryId;
 
 import 'trajectory_router.dart';
