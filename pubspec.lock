@@ -204,11 +204,10 @@ packages:
   is_flight_rules:
     dependency: "direct main"
     description:
-      path: "."
-      ref: "9305ca1d0835a8e09cb73f69beb6556238c3b2c5"
-      resolved-ref: "9305ca1d0835a8e09cb73f69beb6556238c3b2c5"
-      url: "https://github.com/intersyntactic/flight_rules.git"
-    source: git
+      name: is_flight_rules
+      sha256: "8605b7c2387af02244a4ffc439523926cd11eaac2d92819eaa3c8207041a3071"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.17.0"
   is_logbook_client:
     dependency: "direct main"
