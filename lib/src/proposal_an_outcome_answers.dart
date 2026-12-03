@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
     show readOutcomeOfProposedAction;
-import 'package:is_logbook_client/is_logbook_client.dart' show Kind, ObjectId;
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 
 /// The proposal an outcome-of-proposed-action entry's [body] answers,
 /// whatever its result; null when it answers none.

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
     show JsonObject, WaitingToStart;
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_docking_station_api/trajectory_followers.dart'
     show
         CallSettingsChosenRead,
@@ -21,7 +22,8 @@ import 'package:is_docking_station_api/trajectory_followers.dart'
 import 'package:is_flight_rules/is_flight_rules.dart'
     show RulesTable, RulesVersion, TrajectoryAddress, TrajectoryMakeup;
 import 'package:is_logbook_client/is_logbook_client.dart'
-    show CaughtUp, Entry, Kind, ObjectId, Subscribed;
+    show CaughtUp, Entry, Subscribed;
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
 import 'package:is_shapes/is_shapes.dart' show MissionId, TrajectoryId;

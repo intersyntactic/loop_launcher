@@ -4,9 +4,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
-    show EntryId, outcomeOfProposedActionKind, proposalRejectedToJson;
-import 'package:is_logbook_client/is_logbook_client.dart'
-    show Entry, Kind, ObjectId;
+    show outcomeOfProposedActionKind, proposalRejectedToJson;
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
+import 'package:is_logbook_client/is_logbook_client.dart' show Entry;
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
 import 'package:is_shapes/is_shapes.dart' show TrajectoryId;
 import 'package:test/test.dart';
@@ -43,9 +44,7 @@ void main() {
     final refused = entry(
       outcomeKind,
       null,
-      jsonEncode(
-        proposalRejectedToJson(EntryId.parse(proposal.id.hex)!, 'not allowed'),
-      ),
+      jsonEncode(proposalRejectedToJson(proposal.entryId, 'not allowed')),
     );
     expect(router.route(refused), a);
     expect(router.history(a).last, refused);
