@@ -5,8 +5,6 @@ import 'package:is_airlock_api/is_airlock_api.dart'
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_loop_launcher/is_loop_launcher.dart';
-import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
-    show OneUser;
 
 /// Exit status for a missing or unreadable setting; systemd should not
 /// restart on it.
@@ -35,27 +33,20 @@ String? _optional(String name) => switch (Platform.environment[name]) {
 String _setting(String name) =>
     _optional(name) ?? _stop(badConfig, '$name is not set');
 
-int _atLeastOne(String name) => switch (int.tryParse(_setting(name))) {
-  final n? when n >= 1 => n,
-  _ => _stop(badConfig, '$name is not a whole number of at least 1'),
-};
-
 Future<void> main() async {
   final readSocket = _setting('LOGBOOK_READ_SOCKET');
   final writeSocket = _setting('LOGBOOK_WRITE_SOCKET');
   final machine = SystemdUnits();
-  final usersToHandOut = switch ((
-    _optional('POOL_SIZE'),
-    _optional('ONE_USER'),
-  )) {
-    (_?, null) => UserPools(
-      size: _atLeastOne('POOL_SIZE'),
+  final UsersToHandOut usersToHandOut;
+  try {
+    usersToHandOut = UsersToHandOut.fromSettings(
+      poolSize: _optional('POOL_SIZE'),
+      oneUser: _optional('ONE_USER'),
       wipeSuit: machine.wipeSuit,
-    ),
-    (null, final one?) when OneUser.parse(one) != null => OneUserBox(),
-    (null, _?) => _stop(badConfig, 'ONE_USER is not root'),
-    _ => _stop(badConfig, 'set one of POOL_SIZE and ONE_USER=root'),
-  };
+    );
+  } on FormatException catch (e) {
+    _stop(badConfig, e.message);
+  }
   final loopLimits =
       LoopLimitPerModelSignIn.parse(_setting('LOOP_LIMIT_PER_MODEL_SIGN_IN')) ??
       (() {

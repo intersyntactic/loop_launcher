@@ -130,6 +130,7 @@ final class LoopFeeds {
     for (final listeners in _listening.values) {
       listeners.removeWhere((l) => l.$2 == socket);
     }
+    _listening.removeWhere((_, listeners) => listeners.isEmpty);
     socket.destroy();
   }
 }

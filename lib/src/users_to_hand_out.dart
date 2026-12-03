@@ -14,6 +14,25 @@ import 'users_assigned_to_trajectory.dart';
 /// suit is wiped before it is handed out; [OneUserBox] for a box whose one
 /// user, root, runs everything and is never wiped.
 sealed class UsersToHandOut {
+  /// The users a box hands out, from its settings: exactly one of
+  /// [poolSize], a whole number of at least 1, and [oneUser], `root`. Throws
+  /// [FormatException] saying what is wrong.
+  static UsersToHandOut fromSettings({
+    required String? poolSize,
+    required String? oneUser,
+    Future<void> Function(PooledSuit suit)? wipeSuit,
+  }) => switch ((poolSize, oneUser)) {
+    (final size?, null) => switch (int.tryParse(size)) {
+      final n? when n >= 1 => UserPools(size: n, wipeSuit: wipeSuit),
+      _ => throw const FormatException(
+        'POOL_SIZE is not a whole number of at least 1',
+      ),
+    },
+    (null, final one?) when OneUser.parse(one) != null => OneUserBox(),
+    (null, _?) => throw const FormatException('ONE_USER is not root'),
+    _ => throw const FormatException('set one of POOL_SIZE and ONE_USER=root'),
+  };
+
   final _held = <TrajectoryId, (UsersAssignedToTrajectory, ObjectId)>{};
 
   /// Every loop user this box can hand out, held or not.
