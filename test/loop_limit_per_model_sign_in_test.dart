@@ -1,4 +1,4 @@
-import 'package:is_loop_launcher/is_loop_launcher.dart';
+import 'package:is_trajectory_runner/is_trajectory_runner.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
 import 'package:test/test.dart';

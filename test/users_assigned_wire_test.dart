@@ -3,7 +3,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:is_loop_launcher/is_loop_launcher.dart';
+import 'package:is_trajectory_runner/is_trajectory_runner.dart';
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
     show LoopUser, Suit;
 import 'package:is_shapes/is_shapes.dart';

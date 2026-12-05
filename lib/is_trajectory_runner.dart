@@ -1,5 +1,6 @@
-/// loop_launcher: starts each trajectory's agent loop as a loop user of its
-/// own, with a suit of its own for its programs, recording each handout.
+/// trajectory_runner: runs each trajectory on this machine, its agent loop as
+/// a loop user of its own and its programs in a suit of its own, recording
+/// each handout.
 library;
 
 export 'src/loop_feeds.dart';

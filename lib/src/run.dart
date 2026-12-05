@@ -69,7 +69,7 @@ typedef _Started = ({
 ///
 /// Entries on a live trajectory's chain are kept in [router]; once caught
 /// up, each is also handed to [deliver].
-Future<void> runLoopLauncher({
+Future<void> runTrajectoryRunner({
   required Stream<Subscribed> Function() subscribe,
   required Future<ObjectId> Function(
     Kind kind,
@@ -123,7 +123,7 @@ Future<void> runLoopLauncher({
       final UsersAssignedToTrajectory? users;
       try {
         users = await usersToHandOut.ready(trajectory, start.mission);
-      } on LaunchFailed catch (e) {
+      } on StartOrStopFailed catch (e) {
         say('${trajectory.hex}: no users made ready: ${e.why}');
         return false;
       }
@@ -151,13 +151,13 @@ Future<void> runLoopLauncher({
     final (users, _) = held;
     try {
       await machine.openSuitPrograms(users.suit, start.makeup.programsNetwork);
-    } on LaunchFailed catch (e) {
+    } on StartOrStopFailed catch (e) {
       say('${trajectory.hex}: its programs cannot run: ${e.why}');
       return false;
     }
     try {
       await machine.startTrajectoryLoop(users.loopUser);
-    } on LaunchFailed catch (e) {
+    } on StartOrStopFailed catch (e) {
       say('${trajectory.hex}: its loop did not start: ${e.why}');
       return false;
     }
@@ -212,7 +212,7 @@ Future<void> runLoopLauncher({
       try {
         await machine.stopTrajectoryLoop(user);
         usersToHandOut.stopped(loopUser: user, done: true);
-      } on LaunchFailed catch (e) {
+      } on StartOrStopFailed catch (e) {
         say('$user: did not stop: ${e.why}');
         usersToHandOut.stopped(loopUser: user, done: false);
       }
@@ -221,7 +221,7 @@ Future<void> runLoopLauncher({
       try {
         await machine.closeSuitPrograms(suit);
         usersToHandOut.stopped(suit: suit, done: true);
-      } on LaunchFailed catch (e) {
+      } on StartOrStopFailed catch (e) {
         say('$suit: programs did not close: ${e.why}');
         usersToHandOut.stopped(suit: suit, done: false);
       }
@@ -398,7 +398,7 @@ Future<void> runLoopLauncher({
         }
       case CaughtUp():
         caughtUp = true;
-        // A trajectory closed while loop_launcher was down was freed in the
+        // A trajectory closed while trajectory_runner was down was freed in the
         // replay without its loop stopped, so nothing unheld may run on.
         final (:loopUsers, :suits) = usersToHandOut.unheld;
         await stopEach(loopUsers, suits);
@@ -428,7 +428,7 @@ Future<void> runLoopLauncher({
 
 void _later(Duration after, void Function() then) => Timer(after, then);
 
-/// An entry loop_launcher cannot read, such as one written under rules
+/// An entry trajectory_runner cannot read, such as one written under rules
 /// this version no longer reads. Reading the logbook again meets it again.
 final class EntryUnreadable implements Exception {
   const EntryUnreadable(this.entry, this.why);

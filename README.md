@@ -1,103 +1,77 @@
-# loop_launcher
+# trajectory_runner
 
-Launches each journey path's agent loop. It is a core service with an OS
-user of its own, `loop-launcher`, and it holds the model sign-ins. The docking
-station, which parses bytes strangers sent, does not: a process that holds
-secrets never parses strangers' bytes, and the logbook is the only channel
-between the two.
+Runs each trajectory on this machine, from bring-up to teardown. The docking
+station decides that a trajectory starts; trajectory_runner gives it what it
+runs as, starts its processes, feeds its agent loop, and takes it all down
+when the trajectory or its mission ends. It runs as an OS user of its own,
+`trajectory-runner`.
 
 ## What it does
 
-It subscribes to every entry in the logbook from its start (every entry so
-far, then each new one as it is recorded). It reads the docking station's
-`admitted` entries that start a journey path and its `ended` entries, and
-its own `assigned` entries. For each path started, it:
+It reads every entry in the logbook from the start, then each new one. For
+each trajectory the docking station admits, it:
 
-1. hands the path two users from pools made ahead of time on the box (Nick,
-   16 Nov): a **loop user** (`loop-<n>`), one per path, which runs the path's
-   loop and holds its sign-ins, and owns no files; and a **suit**
-   (`suit-<n>`), one per path, contained or open alike, which owns the
-   path's working tree and runs its programs (Nick, 16 Nov: every path wears
-   a suit of its own). No two paths share either. The suit is wiped first.
-   The handout is recorded as an `assigned` entry;
-2. opens the suit's programs, which the airlock's program driver connects
-   to;
-3. starts the path's loop (`agent-loop@loop-<n>`) with the sign-ins the
-   rules allow, the rules being those the entry that started it recorded.
+1. hands it two users from pools made ahead of time: a **loop user**
+   (`loop-<n>`), which runs the trajectory's agent loop and owns no files,
+   and a **suit** (`suit-<n>`), which owns the trajectory's working tree and
+   runs its programs. No two trajectories share either, and a suit is wiped
+   before it is handed out. The handout is recorded as a
+   `users-assigned-to-trajectory` entry;
+2. opens the suit's programs;
+3. starts the trajectory's loop, `agent-loop@loop-<n>`.
 
-It tells the airlock nothing (Nick, 16 Nov: "loop_launcher shouldn't be
-using the airlock to record, it should just record itself"). The airlock
-reads each path's rules from `admitted` and its users from `assigned`, like
-every other service, and the logbook's check on who writes a path's entries
-is the only check on who proposed, so no token is handed out.
+When the mission ends, or the trajectory closes, it stops the loop, closes
+the programs and frees both users. After a restart it reads the logbook
+again and brings up every live trajectory, skipping whatever is already
+done: a loop still running is left running.
 
-Every other entry goes to the path whose loop it is for, and to no other:
-an entry on the path's chain, which starts at its `assigned` entry and runs
-through each entry's `previous`, or an airlock outcome answering a proposal
-on that chain. A loop is handed its path's entries so far when it connects,
-then each new one. The logbook can't tell which path an entry is about, so
-a loop never reads the logbook itself, and can't read another conversation.
+## The loops' feed
 
-After a restart of loop_launcher, every live path goes through the same
-steps, skipping what's already done: a loop still running is left running.
-
-Both users are held until the journey's `ended` entry, which the docking
-station writes, since only `ended` says a journey is over (RULINGS). Then
-the journey's loops are stopped, its programs closed, its users freed, and
-its paths dropped, so no later start brings them up again. A freed suit is
-wiped before it is handed out again.
-
-## A box with pools, or root alone
-
-Set exactly one of these, or loop_launcher refuses to start:
-
-- `POOL_SIZE=<n>`: the box has `loop-1` to `loop-<n>` and `suit-1` to
-  `suit-<n>`, and each trajectory gets one of each. A suit is wiped (its
-  processes killed, its home emptied) before it is handed out.
-- `ONE_USER=root`: one person's own box, where root runs everything. Root is
-  both the loop user and the suit, so one trajectory runs at a time, as
-  `agent-loop@root`. Root holds the box's sign-ins, so it is never wiped:
-  in this mode loop_launcher has no way to wipe a suit at all.
-
-An `assigned` entry naming users the box does not hand out (root on a box
-with pools, `loop-<n>` past `POOL_SIZE` or on a root-alone box), or users
-another live trajectory holds, stops loop_launcher, naming the entry. An
-`assigned` entry recorded after its trajectory closed holds nothing.
+A loop never reads the logbook itself. trajectory_runner serves each loop
+user a socket, `<FEED_DIR>/<loop user>/feed.sock`, that answers the
+logbook's `subscribe` with the entries of the trajectory that user holds and
+no other's: its history first, then each new entry. That routing is what
+keeps a loop from reading another conversation, so trajectory_runner reads
+every kind (`reads: trajectory-runner *` in the logbook's senders).
 
 ## Waiting to start
 
-A path waits, with no users, when no loop user or suit is free, or when
-its rules sign in on the Team login and K paths that do already have users
-(Nick, 17 Nov: K = 4 for the demo, while K is the only brake). It is
-recorded once, as a `waiting-to-start` entry on a chain of its own:
+A trajectory waits, with no users, when no loop user or suit is free, or
+when a model sign-in it could use is at its limit. A trajectory counts
+against every sign-in the newest rules version lets it switch to, not only
+the one it uses now, so no switch can take a sign-in past its limit. A
+sign-in with no limit set can't be used at all. A waiting trajectory is
+recorded once, as `waiting-to-start` (`{"trajectory": <hex>}`). Its
+`users-assigned-to-trajectory` entry ends the wait. A mission's end, a
+trajectory's close or a new rules version can make room, and whoever waits
+is brought up oldest first. A new rules version never stops a running loop.
 
-    {"journeyPath": <hex>}
+## The `users-assigned-to-trajectory` entry
 
-Its `assigned` entry, written when there is room, ends the wait (Nick,
-17 Nov), so a path with users never waits. Each journey's `ended` makes
-room, and the waiting paths are brought up in the logbook's order, oldest
-first. After a restart, who is waiting is read from the logbook, and not
-recorded again. Why a path waits goes to the operator's log only. What its
-travellers are told, and who tells them, is decided elsewhere.
-
-## The `assigned` entry
-
-    {"journeyPath": <hex>, "journey": <hex>, "loopUser": "loop-<n>",
+    {"trajectory": <hex>, "mission": <hex>, "loopUser": "loop-<n>",
      "suit": "suit-<n>"}
 
-Kind `assigned`, sent only by `loop-launcher`. It roots the path's chain
-(Nick, 16 Nov: "amend"): the logbook takes the chain's later entries only
-from the loop user it names, by the kernel's word on who is on the socket,
-until `ended`, and refuses a second `assigned` for the path. The loop is
-given its hash, and its first turn names it as its previous. With it, the
-owner of a file, read alongside the logbook, still says which journey path
-wrote it after a pool user is handed out again.
+Written only by `trajectory-runner`. It starts the trajectory's chain: the
+logbook takes the chain's later entries only from the loop user it names,
+until the trajectory closes. trajectory_runner reads its own entries back
+on its subscription, so taking the same assignment twice is a no-op.
 
-## Not here yet
+## Settings
 
-- **The box side of `Launcher`**: starting the systemd units, and the
-  socket each loop's `OpenFile=` connects to for its path id, sign-ins,
-  history and live entries. Waits on agent_loop's entry point.
-- **A stop.** A person's stop of a path will be an entry loop_launcher
-  records itself, so it survives any restart. Who decides a stop isn't
-  ruled yet, so its kind and wire wait for that.
+- `LOGBOOK_READ_SOCKET`, `LOGBOOK_WRITE_SOCKET`: the logbook's sockets.
+- `FEED_DIR`: where each loop user's feed socket is made.
+- `LOOP_LIMIT_PER_MODEL_SIGN_IN`: `sign-in:count` pairs, each sign-in once.
+- Exactly one of:
+  - `POOL_SIZE=<n>`: the machine has `loop-1` to `loop-<n>` and `suit-1` to
+    `suit-<n>`;
+  - `ONE_USER=root`: one person's own machine, where root is both the loop
+    user and the suit, one trajectory runs at a time, and nothing is wiped.
+
+## Exit status
+
+- 65: an entry it cannot read; starting again meets it again.
+- 75: the logbook was unreachable or failed; starting again retries.
+- 78: a setting is missing or wrong, or the logbook refused it.
+- 1: the logbook broke its protocol, or the subscription ended.
+
+The unit doesn't restart on 65 or 78.

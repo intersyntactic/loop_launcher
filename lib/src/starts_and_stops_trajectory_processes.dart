@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:is_flight_rules/is_flight_rules.dart' show ProgramsNetwork;
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart';
 
-/// What loop_launcher asks of the machine for a trajectory. Each call throws
-/// [LaunchFailed] when it did not do what it says.
+/// What trajectory_runner asks of the machine for a trajectory. Each call throws
+/// [StartOrStopFailed] when it did not do what it says.
 abstract interface class StartsAndStopsTrajectoryProcesses {
   Future<void> openSuitPrograms(Suit suit, ProgramsNetwork network);
 
@@ -17,17 +17,17 @@ abstract interface class StartsAndStopsTrajectoryProcesses {
   Future<void> stopTrajectoryLoop(LoopUser user);
 }
 
-final class LaunchFailed implements Exception {
-  const LaunchFailed(this.why);
+final class StartOrStopFailed implements Exception {
+  const StartOrStopFailed(this.why);
 
   final String why;
 
   @override
-  String toString() => 'LaunchFailed: $why';
+  String toString() => 'StartOrStopFailed: $why';
 }
 
 /// The machine's template units, started and stopped by name with systemctl;
-/// polkit lets loop_launcher's user touch these instances and nothing else.
+/// polkit lets trajectory_runner's user touch these instances and nothing else.
 final class SystemdUnits implements StartsAndStopsTrajectoryProcesses {
   SystemdUnits({
     Future<ProcessResult> Function(List<String> arguments)? systemctl,
@@ -41,7 +41,7 @@ final class SystemdUnits implements StartsAndStopsTrajectoryProcesses {
   Future<void> _run(List<String> arguments) async {
     final result = await _systemctl(arguments);
     if (result.exitCode != 0) {
-      throw LaunchFailed(
+      throw StartOrStopFailed(
         'systemctl ${arguments.join(' ')}: exit ${result.exitCode}: '
         '${'${result.stderr}'.trim()}',
       );
