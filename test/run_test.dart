@@ -424,6 +424,38 @@ void main() {
     await l.run;
   });
 
+  test("the logbook's records of who reads go to no loop and stop nothing, "
+      'in the backlog and as the head it caught up to', () async {
+    final l = launch(users: 1, loopLimits: 'team:4');
+    Entry readRecord(String kind, String reader) => entry(
+      Kind.parse(kind)!,
+      null,
+      Uint8List.fromList(utf8.encode(jsonEncode({'reader': reader}))),
+    );
+    final start = admitted(1);
+    final ours = readRecord('read-accepted', 'loop-launcher');
+    l.logbook
+      ..add(readRecord('read-accepted', 'loop-launcher'))
+      ..add(rulesVersion())
+      ..add(readRecord('read-refused', 'someone'))
+      ..add(start)
+      ..add(ours)
+      ..add(CaughtUp(ours.id));
+    await pumpEventQueue();
+    final trajectory = trajectoryOf(start);
+    expect(l.sent, hasLength(1), reason: 'the trajectory was brought up');
+
+    l.logbook.add(readRecord('read-accepted', 'airlock'));
+    final followUp = saidOn(2, trajectory);
+    l.logbook.add(followUp);
+    await pumpEventQueue();
+    expect([for (final (_, e) in l.delivered) e], [l.sent.single, followUp]);
+    expect(l.router.history(trajectory), [start, l.sent.single, followUp]);
+
+    await l.logbook.close();
+    await l.run;
+  });
+
   test('after a restart, a loop whose trajectory closed while loop_launcher '
       'was down is stopped once caught up, before its user is handed out '
       'again', () async {
