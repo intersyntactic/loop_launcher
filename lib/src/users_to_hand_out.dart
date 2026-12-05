@@ -73,7 +73,7 @@ sealed class UsersToHandOut {
   }
 
   /// Free users for [trajectory], ready to hand out but not yet taken; null
-  /// when none is free. Throws [LaunchFailed] when they could not be made
+  /// when none is free. Throws [StartOrStopFailed] when they could not be made
   /// ready.
   Future<UsersAssignedToTrajectory?> ready(
     TrajectoryId trajectory,
@@ -83,7 +83,7 @@ sealed class UsersToHandOut {
   /// Takes [users], recorded at [root]. False, taking nothing, when this box
   /// does not hand them out, when another trajectory holds either, or when
   /// their trajectory already holds others. Taking the users a trajectory
-  /// already holds is done already: what loop_launcher sends comes back on
+  /// already holds is done already: what trajectory_runner sends comes back on
   /// its subscription.
   bool take(UsersAssignedToTrajectory users, ObjectId root);
 

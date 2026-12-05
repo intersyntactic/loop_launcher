@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart'
     show decodeJsonRefusingDuplicateKeysAndUnsafeIntegers;
-import 'package:is_loop_launcher/is_loop_launcher.dart';
+import 'package:is_trajectory_runner/is_trajectory_runner.dart';
 
 Future<void> main() async {
   var read = 0;

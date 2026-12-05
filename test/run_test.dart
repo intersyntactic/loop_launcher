@@ -33,7 +33,7 @@ import 'package:is_logbook_client/is_logbook_client.dart'
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
-import 'package:is_loop_launcher/is_loop_launcher.dart';
+import 'package:is_trajectory_runner/is_trajectory_runner.dart';
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart'
     show LoopUser, OneUser, Suit;
 import 'package:is_shapes/is_shapes.dart'
@@ -240,7 +240,7 @@ void main() {
     return entry(kind, null, body);
   }
 
-  // A logbook that takes what loop_launcher sends and hands it back on the
+  // A logbook that takes what trajectory_runner sends and hands it back on the
   // subscription.
   ({
     StreamController<Subscribed> logbook,
@@ -254,7 +254,7 @@ void main() {
   })
   // Pools of [users] loop users and suits, or root alone when [users] is
   // null.
-  launch({required int? users, required String loopLimits}) {
+  runner({required int? users, required String loopLimits}) {
     final logbook = StreamController<Subscribed>();
     final sent = <Entry>[];
     final said = <String>[];
@@ -265,7 +265,7 @@ void main() {
       outcomeKinds: {returned},
       proposalOf: (_, body) => ObjectId.parse(utf8.decode(body)),
     );
-    final run = runLoopLauncher(
+    final run = runTrajectoryRunner(
       subscribe: () => logbook.stream,
       send: (kind, previous, body) async {
         final e = entry(kind, previous, body);
@@ -305,7 +305,7 @@ void main() {
 
   test("once caught up, a trajectory's entries go to its loop, its history "
       "first, and none after its mission ends", () async {
-    final l = launch(users: 2, loopLimits: 'team:4');
+    final l = runner(users: 2, loopLimits: 'team:4');
     final [pA, pB] = [admitted(1), admitted(2)];
     final mission = missionOf(pA);
     final a = trajectoryOf(pA);
@@ -355,7 +355,7 @@ void main() {
 
   test('an admission placed on a live trajectory goes to its loop; one on a '
       'trajectory not live, a join and a refusal go to none', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     final start = admitted(1);
     l.logbook
       ..add(rulesVersion())
@@ -385,7 +385,7 @@ void main() {
 
   test('a settings choice, the airlock\'s to judge, goes to no loop and '
       'stops nothing', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     final start = admitted(1);
     final choice = entry(
       DockingStationEntryKind.callSettingsChosen,
@@ -426,16 +426,16 @@ void main() {
 
   test("the logbook's records of who reads go to no loop and stop nothing, "
       'in the backlog and as the head it caught up to', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     Entry readRecord(String kind, String reader) => entry(
       Kind.parse(kind)!,
       null,
       Uint8List.fromList(utf8.encode(jsonEncode({'reader': reader}))),
     );
     final start = admitted(1);
-    final ours = readRecord('read-accepted', 'loop-launcher');
+    final ours = readRecord('read-accepted', 'trajectory-runner');
     l.logbook
-      ..add(readRecord('read-accepted', 'loop-launcher'))
+      ..add(readRecord('read-accepted', 'trajectory-runner'))
       ..add(rulesVersion())
       ..add(readRecord('read-refused', 'someone'))
       ..add(start)
@@ -456,39 +456,42 @@ void main() {
     await l.run;
   });
 
-  test('after a restart, a loop whose trajectory closed while loop_launcher '
-      'was down is stopped once caught up, before its user is handed out '
-      'again', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
-    final p1 = admitted(1);
-    final p2 = admitted(2);
-    l.logbook
-      ..add(rulesVersion())
-      ..add(p1)
-      ..add(assigned(trajectoryOf(p1), missionOf(p1), 1))
-      ..add(closed(p1, 1))
-      ..add(p2)
-      ..add(const CaughtUp(null));
-    await pumpEventQueue();
-    expect(l.machine.calls.take(2), ['stop loop-1', 'close suit-1']);
-    expect(l.machine.calls.skip(2), [
-      'wipe suit-1',
-      'open suit-1 noNetworkOfTheirOwn',
-      'start loop-1',
-    ]);
-    expect(
-      UsersAssignedToTrajectory.decode(l.sent.single.body)!.trajectory,
-      trajectoryOf(p2),
-    );
+  test(
+    'after a restart, a loop whose trajectory closed while trajectory_runner '
+    'was down is stopped once caught up, before its user is handed out '
+    'again',
+    () async {
+      final l = runner(users: 1, loopLimits: 'team:4');
+      final p1 = admitted(1);
+      final p2 = admitted(2);
+      l.logbook
+        ..add(rulesVersion())
+        ..add(p1)
+        ..add(assigned(trajectoryOf(p1), missionOf(p1), 1))
+        ..add(closed(p1, 1))
+        ..add(p2)
+        ..add(const CaughtUp(null));
+      await pumpEventQueue();
+      expect(l.machine.calls.take(2), ['stop loop-1', 'close suit-1']);
+      expect(l.machine.calls.skip(2), [
+        'wipe suit-1',
+        'open suit-1 noNetworkOfTheirOwn',
+        'start loop-1',
+      ]);
+      expect(
+        UsersAssignedToTrajectory.decode(l.sent.single.body)!.trajectory,
+        trajectoryOf(p2),
+      );
 
-    await l.logbook.close();
-    await l.run;
-  });
+      await l.logbook.close();
+      await l.run;
+    },
+  );
 
   test('a Team-login trajectory past the limit, or one finding no user '
       'free, waits with no users, recorded once, until a mission ends; '
       'the oldest waiting starts first', () async {
-    final l = launch(users: 3, loopLimits: 'team:2,other:9');
+    final l = runner(users: 3, loopLimits: 'team:2,other:9');
     final [p1, p2, p3, p4, p5] = [
       admitted(1),
       admitted(2),
@@ -560,7 +563,7 @@ void main() {
 
   test('a restart reads who is waiting from the logbook, and does not '
       'record it again', () async {
-    final l = launch(users: 3, loopLimits: 'team:1');
+    final l = runner(users: 3, loopLimits: 'team:1');
     final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
       ..add(rulesVersion())
@@ -587,7 +590,7 @@ void main() {
   test('each sign-in has its own limit; a trajectory holds a place under '
       'every sign-in its rules allow, and waits on one with no limit '
       'set', () async {
-    final l = launch(users: 5, loopLimits: 'claude:1,chatgpt:1,start:9');
+    final l = runner(users: 5, loopLimits: 'claude:1,chatgpt:1,start:9');
     final [p1, p2, p3, p4, p5] = [
       admitted(1),
       admitted(2),
@@ -646,7 +649,7 @@ void main() {
 
   test("a closed trajectory's loop stops and its users go to the oldest "
       'waiting; its mission and the others run on', () async {
-    final l = launch(users: 2, loopLimits: 'team:4');
+    final l = runner(users: 2, loopLimits: 'team:4');
     final [p1, p2, p3] = [admitted(1), admitted(2), admitted(3)];
     l.logbook
       ..add(rulesVersion())
@@ -683,7 +686,7 @@ void main() {
 
   test("an operator's close stops the loop and frees its users as a "
       "person's does", () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
       ..add(rulesVersion())
@@ -716,7 +719,7 @@ void main() {
   });
 
   test('a closed trajectory that was waiting never starts', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
       ..add(rulesVersion())
@@ -737,7 +740,7 @@ void main() {
   });
 
   test('a trajectory allowed two sign-ins uses up both limits', () async {
-    final l = launch(users: 3, loopLimits: 'claude:1,chatgpt:1,start:9');
+    final l = runner(users: 3, loopLimits: 'claude:1,chatgpt:1,start:9');
     final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
       ..add(
@@ -764,7 +767,7 @@ void main() {
 
   test('a loop start the machine refuses is tried again after 2s, then 4s, '
       'until it starts, with its users handed out once', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     l.machine.refusedStarts = 2;
     l.logbook
       ..add(rulesVersion())
@@ -802,7 +805,7 @@ void main() {
   });
 
   test('a trajectory closed while its try waits is not tried', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     l.machine.refusedStarts = 1;
     final p = admitted(1);
     l.logbook
@@ -825,7 +828,7 @@ void main() {
 
   test('a one-user box hands root to one trajectory at a time, as loop user '
       'and suit', () async {
-    final l = launch(users: null, loopLimits: 'team:4');
+    final l = runner(users: null, loopLimits: 'team:4');
     final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
       ..add(rulesVersion())
@@ -868,7 +871,7 @@ void main() {
   ]) {
     test('on $box: an assignment of users the box does not hand out stops '
         'it, naming the entry', () async {
-      final l = launch(users: users, loopLimits: 'team:4');
+      final l = runner(users: users, loopLimits: 'team:4');
       final p1 = admitted(1);
       final foreign = assigned(trajectoryOf(p1), missionOf(p1), n);
       final stopped = expectLater(
@@ -892,7 +895,7 @@ void main() {
   ]) {
     test('on $box, a second trajectory assigned users another holds stops '
         'it, naming the entry', () async {
-      final l = launch(users: users, loopLimits: 'team:4');
+      final l = runner(users: users, loopLimits: 'team:4');
       final [p1, p2] = [admitted(1), admitted(2)];
       final second = assigned(trajectoryOf(p2), missionOf(p2), n);
       final stopped = expectLater(
@@ -918,7 +921,7 @@ void main() {
   ]) {
     test('on $box, a loop that did not stop is not handed to the next '
         'trajectory until a later stop succeeds', () async {
-      final l = launch(users: users, loopLimits: 'team:4');
+      final l = runner(users: users, loopLimits: 'team:4');
       final [p1, p2] = [admitted(1), admitted(2)];
       l.logbook
         ..add(rulesVersion())
@@ -958,7 +961,7 @@ void main() {
 
   test('an assignment naming a mission other than its trajectory\'s stops '
       'it, naming the entry', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     final [p1, p2] = [admitted(1), admitted(2)];
     final wrong = assigned(trajectoryOf(p1), missionOf(p2), 1);
     final stopped = expectLater(
@@ -974,7 +977,7 @@ void main() {
 
   test('an assignment recorded after its trajectory closed holds nothing, '
       'so root goes to the next trajectory', () async {
-    final l = launch(users: null, loopLimits: 'team:4');
+    final l = runner(users: null, loopLimits: 'team:4');
     final [p1, p2] = [admitted(1), admitted(2)];
     l.logbook
       ..add(rulesVersion())
@@ -995,7 +998,7 @@ void main() {
 
   test('an admission whose makeup this version cannot read stops it, naming '
       'the entry', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     final old = admitted(1, makeup: '{"whatMayLeaveThisMachine":{}}');
     final stopped = expectLater(
       l.run,
@@ -1009,7 +1012,7 @@ void main() {
   });
 
   test('a start before any rules version stops it, naming the entry', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     final early = admitted(1);
     final stopped = expectLater(
       l.run,
@@ -1028,7 +1031,7 @@ void main() {
     'a new rules version recounts: one waiting on a sign-in it can no '
     'longer go as starts, and a running loop now over a limit runs on',
     () async {
-      final l = launch(users: 3, loopLimits: 'team:9,claude:1');
+      final l = runner(users: 3, loopLimits: 'team:9,claude:1');
       final [p1, p2, p3] = [admitted(1), admitted(2), admitted(3)];
       l.logbook
         ..add(
@@ -1086,7 +1089,7 @@ void main() {
   );
 
   test('a try due after the logbook ends does nothing', () async {
-    final l = launch(users: 1, loopLimits: 'team:4');
+    final l = runner(users: 1, loopLimits: 'team:4');
     l.machine.refusedStarts = 1;
     l.logbook
       ..add(rulesVersion())
@@ -1121,7 +1124,7 @@ final class _Machine implements StartsAndStopsTrajectoryProcesses {
     calls.add('start $user');
     if (refusedStarts > 0) {
       refusedStarts--;
-      throw const LaunchFailed('start request repeated too quickly');
+      throw const StartOrStopFailed('start request repeated too quickly');
     }
   }
 
@@ -1133,7 +1136,7 @@ final class _Machine implements StartsAndStopsTrajectoryProcesses {
     calls.add('stop $user');
     if (refusedStops > 0) {
       refusedStops--;
-      throw const LaunchFailed('stop timed out');
+      throw const StartOrStopFailed('stop timed out');
     }
   }
 }

@@ -1,10 +1,11 @@
-name: is_loop_launcher
+name: is_trajectory_runner
 description: >-
-  Starts each trajectory's agent loop: it follows the logbook for the docking
+  Runs each trajectory on this machine: it follows the logbook for the docking
   station's admissions that start a trajectory, hands the trajectory a loop
-  user and a suit from their pools, records that, and starts its loop.
-version: 0.10.1
-repository: https://github.com/intersyntactic/loop_launcher
+  user and a suit from their pools, records that, starts its loop, feeds the
+  loop its trajectory's entries, and takes it all down when it ends.
+version: 0.11.0
+repository: https://github.com/intersyntactic/trajectory_runner
 publish_to: none
 
 environment:

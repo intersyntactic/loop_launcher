@@ -4,7 +4,7 @@ import 'package:is_airlock_api/is_airlock_api.dart'
     show outcomeOfProposedActionKind;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
-import 'package:is_loop_launcher/is_loop_launcher.dart';
+import 'package:is_trajectory_runner/is_trajectory_runner.dart';
 
 /// Exit status for a missing or unreadable setting; systemd should not
 /// restart on it.
@@ -18,12 +18,12 @@ const unreadableEntry = 65;
 const logbookUnavailable = 75;
 
 Never _stop(int code, String why) {
-  stderr.writeln('loop_launcher: $why');
+  stderr.writeln('trajectory_runner: $why');
   exit(code);
 }
 
 /// Printed once every loop's feed is bound.
-const startupLine = 'loop_launcher: feeds bound, following the logbook';
+const startupLine = 'trajectory_runner: feeds bound, following the logbook';
 
 String? _optional(String name) => switch (Platform.environment[name]) {
   final value? when value.isNotEmpty => value,
@@ -51,7 +51,7 @@ Future<void> main() async {
       LoopLimitPerModelSignIn.parse(_setting('LOOP_LIMIT_PER_MODEL_SIGN_IN')) ??
       (() {
         stderr.writeln(
-          'loop_launcher: LOOP_LIMIT_PER_MODEL_SIGN_IN is not '
+          'trajectory_runner: LOOP_LIMIT_PER_MODEL_SIGN_IN is not '
           'sign-in:count pairs, each sign-in once',
         );
         exit(badConfig);
@@ -74,12 +74,12 @@ Future<void> main() async {
   stdout.writeln(startupLine);
 
   try {
-    await runLoopLauncher(
+    await runTrajectoryRunner(
       subscribe: reader.subscribe,
       send: (kind, previous, body) async =>
           switch (await writer.write(kind, body, previous: previous)) {
             Written(:final entry) || AlreadyRecorded(:final entry) => entry,
-            // Everything loop_launcher writes starts a chain of its own.
+            // Everything trajectory_runner writes starts a chain of its own.
             NotTip(:final tip) => throw StateError('$kind: not tip, $tip is'),
             WriteRefused(:final why) => _stop(badConfig, '$kind refused: $why'),
             WriteFailed(:final why) => _stop(
@@ -110,6 +110,6 @@ Future<void> main() async {
       ReadBroken() => 1,
     }, 'reading the logbook: $e');
   }
-  stderr.writeln('loop_launcher: the logbook stream ended');
+  stderr.writeln('trajectory_runner: the logbook stream ended');
   exit(1);
 }
