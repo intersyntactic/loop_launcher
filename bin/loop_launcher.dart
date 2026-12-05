@@ -100,6 +100,15 @@ Future<void> main() async {
     );
   } on EntryUnreadable catch (e) {
     _stop(unreadableEntry, '$e');
+  } on ReadFailure catch (e) {
+    _stop(switch (e) {
+      // The logbook never skips an entry it owes, so starting again meets it.
+      ReadUnreadableEntry() => unreadableEntry,
+      ReadUnreachable() || ReadFailed() => logbookUnavailable,
+      // A subscription the logbook refuses is one it was not set up to take.
+      ReadRefused() => badConfig,
+      ReadBroken() => 1,
+    }, 'reading the logbook: $e');
   }
   stderr.writeln('loop_launcher: the logbook stream ended');
   exit(1);
