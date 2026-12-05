@@ -16,7 +16,7 @@ dependencies:
   is_content_id: ^0.2.0
   is_docking_station_api: ^0.18.0
   is_flight_rules: ^0.17.0
-  is_logbook_client: ^0.7.0
+  is_logbook_client: ^0.8.0
   is_logbook_format: ^0.2.0
   is_model_vocabulary: ^0.5.1
   is_pool_user_vocabulary: ^0.2.0
